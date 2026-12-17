@@ -56,7 +56,31 @@ function authHeaders() {
  * app/api/recall/realtime-transcript/route.ts), guardando cada trecho em
  * aulas.transcript_parcial conforme chega, em vez de pedir um transcript
  * pronto no final.
+ *
+ * VOCABULÁRIO CUSTOMIZADO (tentativa best-effort): em aulas reais, palavras
+ * em inglês ditas no meio de uma frase em português (o professor traduzindo
+ * um termo novo) às vezes saem completamente corrompidas na transcrição -
+ * ex: "office" virou "selim, eto" e "hallway" virou "Islou" numa aula real.
+ * A Gladia documenta um campo "custom_vocabulary"/"custom_vocabulary_config"
+ * pra dar um empurrão no reconhecimento de palavras específicas, mas não
+ * achamos confirmação de que a Recall.ai repassa esse campo pro provedor
+ * "gladia_v2_streaming" especificamente (docs.recall.ai está bloqueado
+ * neste ambiente - só conseguimos confirmar o shape desse campo pela API
+ * da própria Gladia e por um SDK Go não-oficial da Recall, nenhum dos dois
+ * é garantia de que funciona aqui). Por isso a criação do bot tenta COM
+ * esse campo primeiro e, se a Recall.ai recusar com 400, tenta de novo SEM
+ * ele - assim um palpite errado de schema nunca impede o bot de ser criado,
+ * só perde o possível ganho de precisão. Teste com uma aula real pra ver se
+ * fez diferença (e se não fez 400 nenhuma vez, o campo foi aceito).
  */
+const VOCABULARIO_INGLES_COMUM = [
+  "office", "bedroom", "bathroom", "kitchen", "living room", "hallway", "garage", "backyard",
+  "table", "chair", "desk", "pen", "pencil", "keyboard", "notebook", "eraser", "window", "door",
+  "floor", "ceiling", "wall", "bookshelf", "computer", "phone", "mouse", "screen",
+  "fridge", "stove", "sink", "shower", "closet", "mirror", "lamp", "couch", "pillow", "blanket",
+  "fork", "knife", "spoon", "plate", "cup", "glass",
+];
+
 export async function createBot(meetingUrl: string, webhookUrl: string, joinAt?: string) {
   // O endpoint de transcrição em tempo real é separado do webhook_url de
   // status do bot (coisas diferentes na API da Recall.ai) - deriva da
@@ -68,10 +92,8 @@ export async function createBot(meetingUrl: string, webhookUrl: string, joinAt?:
   const origem = new URL(webhookUrl).origin;
   const realtimeUrl = `${origem}/api/recall/realtime-transcript?segredo=${encodeURIComponent(process.env.RECALL_WEBHOOK_SECRET ?? "")}`;
 
-  const res = await fetch(`${RECALL_API_BASE}/bot/`, {
-    method: "POST",
-    headers: authHeaders(),
-    body: JSON.stringify({
+  function montarCorpo(comVocabularioCustomizado: boolean) {
+    return {
       meeting_url: meetingUrl,
       bot_name: "AI Lumina",
       webhook_url: webhookUrl,
@@ -87,6 +109,15 @@ export async function createBot(meetingUrl: string, webhookUrl: string, joinAt?:
             gladia_v2_streaming: {
               language_config: {
                 code_switching: true,
+                ...(comVocabularioCustomizado
+                  ? {
+                      custom_vocabulary: true,
+                      custom_vocabulary_config: {
+                        default_intensity: 0.4,
+                        vocabulary: VOCABULARIO_INGLES_COMUM.map((termo) => ({ value: termo })),
+                      },
+                    }
+                  : {}),
               },
             },
           },
@@ -99,8 +130,26 @@ export async function createBot(meetingUrl: string, webhookUrl: string, joinAt?:
           },
         ],
       },
-    }),
+    };
+  }
+
+  let res = await fetch(`${RECALL_API_BASE}/bot/`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(montarCorpo(true)),
   });
+
+  if (!res.ok) {
+    const erroTexto = await res.text();
+    console.warn(
+      `Recall.ai recusou criar o bot com vocabulário customizado (${res.status}): ${erroTexto} - tentando de novo sem esse campo (provavelmente não é suportado pra esse provedor/conta).`,
+    );
+    res = await fetch(`${RECALL_API_BASE}/bot/`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify(montarCorpo(false)),
+    });
+  }
 
   if (!res.ok) {
     throw new Error(
