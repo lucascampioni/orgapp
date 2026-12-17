@@ -15,6 +15,7 @@ import type {
   Vocabulario,
 } from "@/lib/types";
 import AulaModal from "@/components/AulaModal";
+import FormAula from "@/components/FormAula";
 import {
   TabButton,
   dangerLinkClass,
@@ -26,6 +27,7 @@ import {
 } from "@/components/ui";
 import { NIVEIS_CEFR } from "@/lib/cefr";
 import { OBJETIVOS } from "@/lib/objetivos";
+import { criarAulasComRecorrencia, type CamposNovaAula } from "@/lib/criar-aulas";
 
 type VincularContaResultado = {
   status: "convite_enviado" | "erro";
@@ -89,6 +91,7 @@ export default function AlunoPerfil({
   const [erros, setErros] = useState<ErroAula[]>(initialErros);
   const [sub, setSub] = useState<AlunoSubTab>("geral");
   const [openAulaId, setOpenAulaId] = useState<string | null>(null);
+  const [novaAulaData, setNovaAulaData] = useState(hoje());
 
   function updateAluno(
     fields: Partial<
@@ -135,17 +138,11 @@ export default function AlunoPerfil({
     return { status: "convite_enviado", mensagem: null };
   }
 
-  async function addAula(titulo: string, data: string) {
-    const { data: row, error } = await supabase
-      .from("aulas")
-      .insert({ aluno_id: aluno.id, turma_id: null, titulo, data: data || null, status: "planejada" })
-      .select()
-      .single();
-    if (error || !row) {
-      console.error("Falha ao adicionar aula", error);
-      return;
-    }
-    setAulas((prev) => [...prev, row as Aula]);
+  async function addAula(fields: CamposNovaAula): Promise<string | null> {
+    const resultado = await criarAulasComRecorrencia(supabase, fields);
+    if ("erro" in resultado) return resultado.erro;
+    setAulas((prev) => [...prev, ...resultado.aulas]);
+    return null;
   }
 
   async function updateAula(id: string, fields: Partial<Aula>) {
@@ -461,6 +458,9 @@ export default function AlunoPerfil({
 
       {sub === "aulas" && (
         <AlunoAulas
+          alunoId={aluno.id}
+          novaAulaData={novaAulaData}
+          onChangeNovaAulaData={setNovaAulaData}
           proximasAulas={proximasAulas}
           historicoAulas={historicoAulas}
           tarefasAula={tarefasAula}
@@ -726,31 +726,24 @@ function AlunoGeral({
 }
 
 function AlunoAulas({
+  alunoId,
+  novaAulaData,
+  onChangeNovaAulaData,
   proximasAulas,
   historicoAulas,
   tarefasAula,
   onAddAula,
   onOpenAula,
 }: {
+  alunoId: string;
+  novaAulaData: string;
+  onChangeNovaAulaData: (data: string) => void;
   proximasAulas: Aula[];
   historicoAulas: Aula[];
   tarefasAula: TarefaAula[];
-  onAddAula: (titulo: string, data: string) => Promise<void>;
+  onAddAula: (fields: CamposNovaAula) => Promise<string | null>;
   onOpenAula: (id: string) => void;
 }) {
-  const [titulo, setTitulo] = useState("");
-  const [data, setData] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  async function handleAdd() {
-    if (!titulo.trim()) return;
-    setSaving(true);
-    await onAddAula(titulo.trim(), data);
-    setSaving(false);
-    setTitulo("");
-    setData("");
-  }
-
   function AulaRow({ aula }: { aula: Aula }) {
     const pendentes = tarefasAula.filter((t) => t.aula_id === aula.id && !t.concluida).length;
     return (
@@ -781,24 +774,13 @@ function AlunoAulas({
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap gap-2 rounded-xl border border-border bg-surface-2 p-3">
-        <input
-          type="text"
-          value={titulo}
-          onChange={(e) => setTitulo(e.target.value)}
-          placeholder="Título da nova aula..."
-          className={`min-w-[160px] flex-1 ${inputClass}`}
+      <div className="mb-4">
+        <FormAula
+          data={novaAulaData}
+          onChangeData={onChangeNovaAulaData}
+          alunoIdFixo={alunoId}
+          onAdd={onAddAula}
         />
-        <input
-          type="date"
-          value={data}
-          onChange={(e) => setData(e.target.value)}
-          className={inputClass}
-          style={{ width: "auto" }}
-        />
-        <button onClick={handleAdd} disabled={saving} className={primaryButtonClass}>
-          Agendar
-        </button>
       </div>
 
       <div className="mb-2 text-xs font-medium text-muted">Próximas aulas</div>
