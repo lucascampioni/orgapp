@@ -8,6 +8,7 @@ import type {
   Aula,
   Convite,
   ErroAula,
+  FeedbackProfessorAula,
   Pagamento,
   TarefaAula,
   Vocabulario,
@@ -58,31 +59,39 @@ export default async function AlunoPage({
 
   const aulaIds = (aulas ?? []).map((a) => a.id);
 
-  const [{ data: tarefasAula }, { data: vocabulario }, { data: pagamentos }, { data: erros }] =
-    await Promise.all([
-      aulaIds.length > 0
-        ? supabase
-            .from("tarefas_aula")
-            .select("*")
-            .in("aula_id", aulaIds)
-            .order("criado_em", { ascending: true })
-        : Promise.resolve({ data: [] as TarefaAula[] }),
-      supabase
-        .from("vocabulario")
-        .select("*")
-        .eq("aluno_id", id)
-        .order("criado_em", { ascending: false }),
-      supabase
-        .from("pagamentos")
-        .select("*")
-        .eq("aluno_id", id)
-        .order("vencimento", { ascending: true }),
-      supabase
-        .from("erros_aula")
-        .select("*")
-        .eq("aluno_id", id)
-        .order("criado_em", { ascending: false }),
-    ]);
+  const [
+    { data: tarefasAula },
+    { data: vocabulario },
+    { data: pagamentos },
+    { data: erros },
+    { data: feedbackProfessor },
+  ] = await Promise.all([
+    aulaIds.length > 0
+      ? supabase
+          .from("tarefas_aula")
+          .select("*")
+          .in("aula_id", aulaIds)
+          .order("criado_em", { ascending: true })
+      : Promise.resolve({ data: [] as TarefaAula[] }),
+    supabase
+      .from("vocabulario")
+      .select("*")
+      .eq("aluno_id", id)
+      .order("criado_em", { ascending: false }),
+    supabase
+      .from("pagamentos")
+      .select("*")
+      .eq("aluno_id", id)
+      .order("vencimento", { ascending: true }),
+    supabase
+      .from("erros_aula")
+      .select("*")
+      .eq("aluno_id", id)
+      .order("criado_em", { ascending: false }),
+    aulaIds.length > 0
+      ? supabase.from("feedback_professor_aula").select("*").in("aula_id", aulaIds)
+      : Promise.resolve({ data: [] as FeedbackProfessorAula[] }),
+  ]);
 
   return (
     <ProfessorShell userEmail={user.email ?? ""} professorNome={professor?.nome}>
@@ -95,6 +104,7 @@ export default async function AlunoPage({
         initialVocabulario={(vocabulario as Vocabulario[]) ?? []}
         initialPagamentos={(pagamentos as Pagamento[]) ?? []}
         initialErros={(erros as ErroAula[]) ?? []}
+        initialFeedbackProfessor={(feedbackProfessor as FeedbackProfessorAula[]) ?? []}
       />
     </ProfessorShell>
   );

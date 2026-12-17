@@ -120,6 +120,17 @@ export interface ErroAula {
   criado_em: string;
 }
 
+/** Observação da IA sobre a fala do próprio professor (ver
+ * extractFeedbackProfessor em lib/resumo-ia.ts) - privado, nunca visível
+ * pro aluno (sem RLS de select pra aluno nessa tabela). */
+export interface FeedbackProfessorAula {
+  id: string;
+  aula_id: string;
+  professor_id: string;
+  texto: string;
+  criado_em: string;
+}
+
 export type TipoTarefa = "checklist" | "dissertativa" | "multipla_escolha";
 
 export interface TarefaAula {

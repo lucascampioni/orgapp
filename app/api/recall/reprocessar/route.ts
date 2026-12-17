@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { criarTranscriptAssincrono, getTranscriptIdFromBot, getTranscriptText } from "@/lib/recall";
-import { summarize, extractVocabulario } from "@/lib/resumo-ia";
+import { summarize, extractVocabulario, extractFeedbackProfessor } from "@/lib/resumo-ia";
 
 /**
  * Roda a extração de IA de novo pra uma aula já gravada (ex: quando o
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
 
   const { data: aula, error: fetchError } = await supabase
     .from("aulas")
-    .select("id, aluno_id, professor_id, recall_bot_id, transcript_parcial")
+    .select("id, aluno_id, professor_id, recall_bot_id, transcript_parcial, alunos(nome)")
     .eq("id", aulaId)
     .single();
 
@@ -39,6 +39,17 @@ export async function POST(request: NextRequest) {
   if (!aula.recall_bot_id) {
     return NextResponse.json({ error: "Essa aula não tem gravação com IA" }, { status: 400 });
   }
+
+  const { data: professor } = await supabase
+    .from("professores")
+    .select("nome")
+    .eq("id", aula.professor_id)
+    .maybeSingle();
+  const professorNome = professor?.nome?.trim() || "o professor";
+  // O embed "alunos(nome)" do PostgREST às vezes vem como objeto, às vezes
+  // como array de 1 item, dependendo do cliente/contexto - trata os dois.
+  const alunoEmbed = aula.alunos as { nome: string } | { nome: string }[] | null;
+  const alunoNome = (Array.isArray(alunoEmbed) ? alunoEmbed[0] : alunoEmbed)?.nome?.trim() || "o aluno";
 
   // Fonte principal: o texto capturado ao vivo via webhook em tempo real
   // (ver app/api/recall/realtime-transcript) - é o que o provedor aceito
@@ -116,10 +127,12 @@ export async function POST(request: NextRequest) {
 
   let resultado;
   let vocabulario;
+  let feedbackProfessor;
   try {
-    [resultado, vocabulario] = await Promise.all([
-      summarize(transcript),
+    [resultado, vocabulario, feedbackProfessor] = await Promise.all([
+      summarize(transcript, professorNome, alunoNome),
       extractVocabulario(transcript),
+      extractFeedbackProfessor(transcript, professorNome, alunoNome),
     ]);
   } catch (err) {
     console.error("Falha ao gerar resumo com IA", err);
@@ -177,6 +190,20 @@ export async function POST(request: NextRequest) {
       if (errosError) {
         return NextResponse.json({ error: errosError.message }, { status: 500 });
       }
+    }
+  }
+
+  await supabase.from("feedback_professor_aula").delete().eq("aula_id", aula.id);
+  if (feedbackProfessor.length > 0) {
+    const { error: feedbackError } = await supabase.from("feedback_professor_aula").insert(
+      feedbackProfessor.map((texto) => ({
+        aula_id: aula.id,
+        professor_id: aula.professor_id,
+        texto,
+      })),
+    );
+    if (feedbackError) {
+      return NextResponse.json({ error: feedbackError.message }, { status: 500 });
     }
   }
 

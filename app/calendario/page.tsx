@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import ProfessorShell from "@/components/ProfessorShell";
 import CalendarioView from "@/components/CalendarioView";
-import type { Aluno, Aula, ErroAula, TarefaAula, Vocabulario } from "@/lib/types";
+import type { Aluno, Aula, ErroAula, FeedbackProfessorAula, TarefaAula, Vocabulario } from "@/lib/types";
 
 export default async function CalendarioPage() {
   const supabase = await createClient();
@@ -25,6 +25,7 @@ export default async function CalendarioPage() {
     { data: tarefasAula },
     { data: vocabulario },
     { data: erros },
+    { data: feedbackProfessor },
     { data: professor },
   ] = await Promise.all([
     supabase.from("alunos").select("*").order("nome", { ascending: true }),
@@ -32,6 +33,7 @@ export default async function CalendarioPage() {
     supabase.from("tarefas_aula").select("*"),
     supabase.from("vocabulario").select("*"),
     supabase.from("erros_aula").select("*"),
+    supabase.from("feedback_professor_aula").select("*"),
     supabase.from("professores").select("nome").eq("id", user.id).maybeSingle(),
   ]);
 
@@ -43,6 +45,7 @@ export default async function CalendarioPage() {
         initialTarefasAula={(tarefasAula as TarefaAula[]) ?? []}
         initialVocabulario={(vocabulario as Vocabulario[]) ?? []}
         initialErros={(erros as ErroAula[]) ?? []}
+        initialFeedbackProfessor={(feedbackProfessor as FeedbackProfessorAula[]) ?? []}
       />
     </ProfessorShell>
   );

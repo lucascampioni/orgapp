@@ -3,6 +3,7 @@ import {
   summarize,
   extractVocabulario,
   extractTarefas,
+  extractFeedbackProfessor,
   type ResumoIA,
   type VocabularioItem,
   type TarefaGerada,
@@ -10,16 +11,24 @@ import {
 
 /**
  * Roda a análise de IA (resumo, tópicos, pontos, sugestão, tarefas,
- * vocabulário e erros) a partir de um transcrito já em mãos, e salva tudo
- * na aula. Usado tanto no fluxo antigo (transcript.done, texto baixado da
- * Recall.ai) quanto no novo (texto acumulado ao vivo em
- * aulas.transcript_parcial, ver app/api/recall/realtime-transcript) - a
- * origem do texto muda, o que fazer com ele depois de obtido não.
+ * vocabulário, erros do aluno e feedback de fala do professor) a partir de
+ * um transcrito já em mãos, e salva tudo na aula. Usado tanto no fluxo
+ * antigo (transcript.done, texto baixado da Recall.ai) quanto no novo
+ * (texto acumulado ao vivo em aulas.transcript_parcial, ver
+ * app/api/recall/realtime-transcript) - a origem do texto muda, o que
+ * fazer com ele depois de obtido não.
+ *
+ * professorNome/alunoNome são obrigatórios pra IA separar corretamente
+ * quem disse o quê na transcrição (que vem no formato "Nome: fala") -
+ * sem isso ela tende a atribuir qualquer deslize de fala ao aluno, só por
+ * ser uma aula de inglês, mesmo quando foi o professor quem falou.
  */
 export async function finalizarAulaComTranscript(
   supabase: ReturnType<typeof createAdminClient>,
   aula: { id: string; aluno_id: string | null; professor_id: string },
   transcript: string,
+  professorNome: string,
+  alunoNome: string,
 ): Promise<{ ok: true } | { ok: false; erro: string }> {
   if (!transcript.trim()) {
     return { ok: false, erro: "transcript vazio" };
@@ -33,11 +42,13 @@ export async function finalizarAulaComTranscript(
   let pontosPositivos: string[];
   let pontosMelhorar: string[];
   let sugestao: string;
+  let feedbackProfessor: string[];
   try {
-    const [result, vocab, tarefasGeradas] = await Promise.all([
-      summarize(transcript),
+    const [result, vocab, tarefasGeradas, feedback] = await Promise.all([
+      summarize(transcript, professorNome, alunoNome),
       extractVocabulario(transcript),
       extractTarefas(transcript),
+      extractFeedbackProfessor(transcript, professorNome, alunoNome),
     ]);
     resumo = result.resumo;
     tarefas = tarefasGeradas;
@@ -47,6 +58,7 @@ export async function finalizarAulaComTranscript(
     pontosPositivos = result.pontos_positivos ?? [];
     pontosMelhorar = result.pontos_melhorar ?? [];
     sugestao = result.sugestao ?? "";
+    feedbackProfessor = feedback;
   } catch (err) {
     console.error("Falha ao gerar resumo com IA", err);
     const detail = err instanceof Error ? err.message : String(err);
@@ -115,6 +127,19 @@ export async function finalizarAulaComTranscript(
     );
     if (errosError) {
       console.error("Falha ao salvar erros_aula", errosError);
+    }
+  }
+
+  if (feedbackProfessor.length > 0) {
+    const { error: feedbackError } = await supabase.from("feedback_professor_aula").insert(
+      feedbackProfessor.map((texto) => ({
+        aula_id: aula.id,
+        professor_id: aula.professor_id,
+        texto,
+      })),
+    );
+    if (feedbackError) {
+      console.error("Falha ao salvar feedback_professor_aula", feedbackError);
     }
   }
 

@@ -713,15 +713,43 @@ $$;
 
 grant execute on function public.aluno_id_do_usuario_atual() to authenticated;
 
+-- Um aluno pode já ter conta própria (auto-cadastro) antes de qualquer
+-- professora convidá-lo - nesse caso o vínculo/aulas/etc já nascem
+-- associados a um user_id que já existe, sem passar pelo bloqueio de
+-- "só linka depois do aceite" de responder_convite() (que só protege
+-- contas sem user_id ainda). Sem essa checagem, o aluno enxergava os
+-- dados da professora na hora, antes mesmo de aceitar o convite dela.
+-- SECURITY DEFINER pelo mesmo motivo de aluno_id_do_usuario_atual() acima
+-- (RLS consultando convites de dentro de uma policy de outra tabela).
+create or replace function public.vinculo_liberado_para_aluno(p_aluno_id uuid, p_professor_id uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select coalesce(
+    (select status = 'aceito' from public.convites
+     where aluno_id = p_aluno_id and professor_id = p_professor_id),
+    true
+  );
+$$;
+
+grant execute on function public.vinculo_liberado_para_aluno(uuid, uuid) to authenticated;
+
 drop policy if exists "aluno_professor_select_aluno" on public.aluno_professor;
 create policy "aluno_professor_select_aluno" on public.aluno_professor for select to authenticated
-  using (aluno_id = public.aluno_id_do_usuario_atual());
+  using (
+    aluno_id = public.aluno_id_do_usuario_atual()
+    and public.vinculo_liberado_para_aluno(aluno_id, professor_id)
+  );
 
 drop policy if exists "aulas_select_aluno" on public.aulas;
 create policy "aulas_select_aluno" on public.aulas for select to authenticated
-  using (exists (
-    select 1 from public.alunos a where a.id = aulas.aluno_id and a.user_id = auth.uid()
-  ));
+  using (
+    exists (select 1 from public.alunos a where a.id = aulas.aluno_id and a.user_id = auth.uid())
+    and public.vinculo_liberado_para_aluno(aulas.aluno_id, aulas.professor_id)
+  );
 
 drop policy if exists "tarefas_aula_select_aluno" on public.tarefas_aula;
 create policy "tarefas_aula_select_aluno" on public.tarefas_aula for select to authenticated
@@ -729,6 +757,7 @@ create policy "tarefas_aula_select_aluno" on public.tarefas_aula for select to a
     select 1 from public.aulas au
     join public.alunos a on a.id = au.aluno_id
     where au.id = tarefas_aula.aula_id and a.user_id = auth.uid()
+      and public.vinculo_liberado_para_aluno(au.aluno_id, au.professor_id)
   ));
 
 drop policy if exists "tarefas_aula_update_aluno" on public.tarefas_aula;
@@ -737,30 +766,35 @@ create policy "tarefas_aula_update_aluno" on public.tarefas_aula for update to a
     select 1 from public.aulas au
     join public.alunos a on a.id = au.aluno_id
     where au.id = tarefas_aula.aula_id and a.user_id = auth.uid()
+      and public.vinculo_liberado_para_aluno(au.aluno_id, au.professor_id)
   ))
   with check (exists (
     select 1 from public.aulas au
     join public.alunos a on a.id = au.aluno_id
     where au.id = tarefas_aula.aula_id and a.user_id = auth.uid()
+      and public.vinculo_liberado_para_aluno(au.aluno_id, au.professor_id)
   ));
 
 drop policy if exists "vocabulario_select_aluno" on public.vocabulario;
 create policy "vocabulario_select_aluno" on public.vocabulario for select to authenticated
-  using (exists (
-    select 1 from public.alunos a where a.id = vocabulario.aluno_id and a.user_id = auth.uid()
-  ));
+  using (
+    exists (select 1 from public.alunos a where a.id = vocabulario.aluno_id and a.user_id = auth.uid())
+    and public.vinculo_liberado_para_aluno(vocabulario.aluno_id, vocabulario.professor_id)
+  );
 
 drop policy if exists "pagamentos_select_aluno" on public.pagamentos;
 create policy "pagamentos_select_aluno" on public.pagamentos for select to authenticated
-  using (exists (
-    select 1 from public.alunos a where a.id = pagamentos.aluno_id and a.user_id = auth.uid()
-  ));
+  using (
+    exists (select 1 from public.alunos a where a.id = pagamentos.aluno_id and a.user_id = auth.uid())
+    and public.vinculo_liberado_para_aluno(pagamentos.aluno_id, pagamentos.professor_id)
+  );
 
 drop policy if exists "erros_aula_select_aluno" on public.erros_aula;
 create policy "erros_aula_select_aluno" on public.erros_aula for select to authenticated
-  using (exists (
-    select 1 from public.alunos a where a.id = erros_aula.aluno_id and a.user_id = auth.uid()
-  ));
+  using (
+    exists (select 1 from public.alunos a where a.id = erros_aula.aluno_id and a.user_id = auth.uid())
+    and public.vinculo_liberado_para_aluno(erros_aula.aluno_id, erros_aula.professor_id)
+  );
 
 -- ---------------------------------------------------------------------
 -- Integração com Google Calendar removida: exigia que cada professora
@@ -806,6 +840,27 @@ as $$
   set transcript_parcial = coalesce(transcript_parcial, '') || p_texto
   where recall_bot_id = p_bot_id;
 $$;
+
+-- Deslizes de fala do PRÓPRIO professor identificados pela IA na
+-- transcrição (ver extractFeedbackProfessor em lib/resumo-ia.ts) -
+-- separado de erros_aula de propósito: é autoavaliação privada do
+-- professor, igual às tarefas_aula/vocabulario são do aluno. De propósito
+-- SEM nenhuma policy de select pro aluno (só a "all_own" do professor
+-- abaixo) - RLS nega tudo por padrão quando não existe uma policy que
+-- libere, então o aluno nunca enxerga essa tabela.
+create table if not exists public.feedback_professor_aula (
+  id uuid primary key default gen_random_uuid(),
+  aula_id uuid not null references public.aulas(id) on delete cascade,
+  professor_id uuid not null references auth.users(id) on delete cascade,
+  texto text not null,
+  criado_em timestamptz not null default now()
+);
+
+alter table public.feedback_professor_aula enable row level security;
+
+drop policy if exists "feedback_professor_aula_all_own" on public.feedback_professor_aula;
+create policy "feedback_professor_aula_all_own" on public.feedback_professor_aula for all to authenticated
+  using (professor_id = auth.uid()) with check (professor_id = auth.uid());
 
 -- ---------------------------------------------------------------------
 -- Perfil da professora + cadastro fechado (só quem o admin liberou pode

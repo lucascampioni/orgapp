@@ -1,7 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import type { Aluno, Aula, AulaStatus, ErroAula, TarefaAula, Vocabulario } from "@/lib/types";
+import type {
+  Aluno,
+  Aula,
+  AulaStatus,
+  ErroAula,
+  FeedbackProfessorAula,
+  TarefaAula,
+  Vocabulario,
+} from "@/lib/types";
 import {
   ModalShell,
   dangerLinkClass,
@@ -18,6 +26,7 @@ export default function AulaModal({
   tarefas,
   vocabulario,
   erros,
+  feedbackProfessor,
   onClose,
   onSave,
   onIniciarGravacao,
@@ -33,6 +42,7 @@ export default function AulaModal({
   tarefas: TarefaAula[];
   vocabulario: Vocabulario[];
   erros: ErroAula[];
+  feedbackProfessor: FeedbackProfessorAula[];
   onClose: () => void;
   onSave: (fields: Partial<Aula>) => Promise<void>;
   onIniciarGravacao: () => Promise<string | null>;
@@ -232,6 +242,20 @@ export default function AulaModal({
         {aula.resumo_ia && (
           <div className="mb-3 rounded-lg border border-border bg-surface-2 p-3 text-sm text-ink">
             {aula.resumo_ia}
+          </div>
+        )}
+
+        {feedbackProfessor.length > 0 && (
+          <div className="mb-3 rounded-lg border border-violet/40 bg-violet/5 p-3">
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-violet">
+              <span>🔒</span>
+              <span>Feedback só pra você (o aluno nunca vê isso)</span>
+            </div>
+            <ul className="list-inside list-disc text-sm text-ink">
+              {feedbackProfessor.map((f) => (
+                <li key={f.id}>{f.texto}</li>
+              ))}
+            </ul>
           </div>
         )}
 

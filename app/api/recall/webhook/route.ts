@@ -50,7 +50,7 @@ async function handlePost(request: NextRequest) {
 
   const { data: aula, error: fetchError } = await supabase
     .from("aulas")
-    .select("id, aluno_id, professor_id, resumo_ia, transcript_parcial")
+    .select("id, aluno_id, professor_id, resumo_ia, transcript_parcial, alunos(nome)")
     .eq("recall_bot_id", botId)
     .single();
 
@@ -58,6 +58,17 @@ async function handlePost(request: NextRequest) {
     console.error("Aula não encontrada para o bot", botId, fetchError);
     return NextResponse.json({ error: "Aula não encontrada" }, { status: 404 });
   }
+
+  const { data: professor } = await supabase
+    .from("professores")
+    .select("nome")
+    .eq("id", aula.professor_id)
+    .maybeSingle();
+  const professorNome = professor?.nome?.trim() || "o professor";
+  // O embed "alunos(nome)" do PostgREST às vezes vem como objeto, às vezes
+  // como array de 1 item, dependendo do cliente/contexto - trata os dois.
+  const alunoEmbed = aula.alunos as { nome: string } | { nome: string }[] | null;
+  const alunoNome = (Array.isArray(alunoEmbed) ? alunoEmbed[0] : alunoEmbed)?.nome?.trim() || "o aluno";
 
   if (aula.resumo_ia) {
     return NextResponse.json({ ok: true, skipped: "aula já tem resumo" });
@@ -99,7 +110,7 @@ async function handlePost(request: NextRequest) {
     return NextResponse.json({ ok: true, skipped: "transcript vazio" });
   }
 
-  const resultado = await finalizarAulaComTranscript(supabase, aula, transcript);
+  const resultado = await finalizarAulaComTranscript(supabase, aula, transcript, professorNome, alunoNome);
   if (!resultado.ok) {
     return NextResponse.json({ error: resultado.erro }, { status: 502 });
   }

@@ -10,6 +10,7 @@ import type {
   Aula,
   Convite,
   ErroAula,
+  FeedbackProfessorAula,
   Pagamento,
   TarefaAula,
   Vocabulario,
@@ -68,6 +69,7 @@ export default function AlunoPerfil({
   initialVocabulario,
   initialPagamentos,
   initialErros,
+  initialFeedbackProfessor,
 }: {
   aluno: Aluno;
   vinculo: AlunoProfessor | null;
@@ -77,6 +79,7 @@ export default function AlunoPerfil({
   initialVocabulario: Vocabulario[];
   initialPagamentos: Pagamento[];
   initialErros: ErroAula[];
+  initialFeedbackProfessor: FeedbackProfessorAula[];
 }) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -89,6 +92,9 @@ export default function AlunoPerfil({
   const [vocabulario, setVocabulario] = useState<Vocabulario[]>(initialVocabulario);
   const [pagamentos, setPagamentos] = useState<Pagamento[]>(initialPagamentos);
   const [erros, setErros] = useState<ErroAula[]>(initialErros);
+  const [feedbackProfessor, setFeedbackProfessor] = useState<FeedbackProfessorAula[]>(
+    initialFeedbackProfessor,
+  );
   const [sub, setSub] = useState<AlunoSubTab>("geral");
   const [openAulaId, setOpenAulaId] = useState<string | null>(null);
   const [novaAulaData, setNovaAulaData] = useState(hoje());
@@ -229,12 +235,14 @@ export default function AlunoPerfil({
   }
 
   async function refreshAula(aulaId: string) {
-    const [{ data: a }, { data: tarefas }, { data: vocab }, { data: errosData }] = await Promise.all([
-      supabase.from("aulas").select("*").eq("id", aulaId).single(),
-      supabase.from("tarefas_aula").select("*").eq("aula_id", aulaId),
-      supabase.from("vocabulario").select("*").eq("aula_id", aulaId),
-      supabase.from("erros_aula").select("*").eq("aula_id", aulaId),
-    ]);
+    const [{ data: a }, { data: tarefas }, { data: vocab }, { data: errosData }, { data: feedbackData }] =
+      await Promise.all([
+        supabase.from("aulas").select("*").eq("id", aulaId).single(),
+        supabase.from("tarefas_aula").select("*").eq("aula_id", aulaId),
+        supabase.from("vocabulario").select("*").eq("aula_id", aulaId),
+        supabase.from("erros_aula").select("*").eq("aula_id", aulaId),
+        supabase.from("feedback_professor_aula").select("*").eq("aula_id", aulaId),
+      ]);
     if (a) setAulas((prev) => prev.map((x) => (x.id === aulaId ? (a as Aula) : x)));
     if (tarefas) {
       setTarefasAula((prev) => [
@@ -252,6 +260,12 @@ export default function AlunoPerfil({
       setErros((prev) => [
         ...prev.filter((e) => e.aula_id !== aulaId),
         ...(errosData as ErroAula[]),
+      ]);
+    }
+    if (feedbackData) {
+      setFeedbackProfessor((prev) => [
+        ...prev.filter((f) => f.aula_id !== aulaId),
+        ...(feedbackData as FeedbackProfessorAula[]),
       ]);
     }
   }
@@ -495,6 +509,7 @@ export default function AlunoPerfil({
           tarefas={tarefasAula.filter((t) => t.aula_id === openAula.id)}
           vocabulario={vocabulario.filter((v) => v.aula_id === openAula.id)}
           erros={erros.filter((e) => e.aula_id === openAula.id)}
+          feedbackProfessor={feedbackProfessor.filter((f) => f.aula_id === openAula.id)}
           onClose={() => setOpenAulaId(null)}
           onSave={(fields) => updateAula(openAula.id, fields)}
           onIniciarGravacao={() => iniciarGravacao(openAula.id)}

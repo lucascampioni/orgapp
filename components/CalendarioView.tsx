@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { Aluno, Aula, ErroAula, TarefaAula, Vocabulario } from "@/lib/types";
+import type { Aluno, Aula, ErroAula, FeedbackProfessorAula, TarefaAula, Vocabulario } from "@/lib/types";
 import AulaModal from "@/components/AulaModal";
 import FormAula from "@/components/FormAula";
 import { DIAS_SEMANA, hojeStr } from "@/lib/aulas";
@@ -39,12 +39,14 @@ export default function CalendarioView({
   initialTarefasAula,
   initialVocabulario,
   initialErros,
+  initialFeedbackProfessor,
 }: {
   initialAulas: Aula[];
   alunos: Aluno[];
   initialTarefasAula: TarefaAula[];
   initialVocabulario: Vocabulario[];
   initialErros: ErroAula[];
+  initialFeedbackProfessor: FeedbackProfessorAula[];
 }) {
   const supabase = useMemo(() => createClient(), []);
   const hoje = new Date();
@@ -55,6 +57,9 @@ export default function CalendarioView({
   const [tarefasAula, setTarefasAula] = useState<TarefaAula[]>(initialTarefasAula);
   const [vocabulario, setVocabulario] = useState<Vocabulario[]>(initialVocabulario);
   const [erros, setErros] = useState<ErroAula[]>(initialErros);
+  const [feedbackProfessor, setFeedbackProfessor] = useState<FeedbackProfessorAula[]>(
+    initialFeedbackProfessor,
+  );
   const [openAulaId, setOpenAulaId] = useState<string | null>(null);
   const [novaAulaData, setNovaAulaData] = useState(hojeStr());
 
@@ -164,12 +169,14 @@ export default function CalendarioView({
   }
 
   async function refreshAula(aulaId: string) {
-    const [{ data: a }, { data: tarefas }, { data: vocab }, { data: errosData }] = await Promise.all([
-      supabase.from("aulas").select("*").eq("id", aulaId).single(),
-      supabase.from("tarefas_aula").select("*").eq("aula_id", aulaId),
-      supabase.from("vocabulario").select("*").eq("aula_id", aulaId),
-      supabase.from("erros_aula").select("*").eq("aula_id", aulaId),
-    ]);
+    const [{ data: a }, { data: tarefas }, { data: vocab }, { data: errosData }, { data: feedbackData }] =
+      await Promise.all([
+        supabase.from("aulas").select("*").eq("id", aulaId).single(),
+        supabase.from("tarefas_aula").select("*").eq("aula_id", aulaId),
+        supabase.from("vocabulario").select("*").eq("aula_id", aulaId),
+        supabase.from("erros_aula").select("*").eq("aula_id", aulaId),
+        supabase.from("feedback_professor_aula").select("*").eq("aula_id", aulaId),
+      ]);
     if (a) setAulas((prev) => prev.map((x) => (x.id === aulaId ? (a as Aula) : x)));
     if (tarefas) {
       setTarefasAula((prev) => [...prev.filter((t) => t.aula_id !== aulaId), ...(tarefas as TarefaAula[])]);
@@ -179,6 +186,12 @@ export default function CalendarioView({
     }
     if (errosData) {
       setErros((prev) => [...prev.filter((e) => e.aula_id !== aulaId), ...(errosData as ErroAula[])]);
+    }
+    if (feedbackData) {
+      setFeedbackProfessor((prev) => [
+        ...prev.filter((f) => f.aula_id !== aulaId),
+        ...(feedbackData as FeedbackProfessorAula[]),
+      ]);
     }
   }
 
@@ -358,6 +371,7 @@ export default function CalendarioView({
           tarefas={tarefasAula.filter((t) => t.aula_id === openAula.id)}
           vocabulario={vocabulario.filter((v) => v.aula_id === openAula.id)}
           erros={erros.filter((e) => e.aula_id === openAula.id)}
+          feedbackProfessor={feedbackProfessor.filter((f) => f.aula_id === openAula.id)}
           onClose={() => setOpenAulaId(null)}
           onSave={(fields) => updateAula(openAula.id, fields)}
           onIniciarGravacao={() => iniciarGravacao(openAula.id)}
