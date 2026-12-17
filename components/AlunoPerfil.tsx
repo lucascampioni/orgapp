@@ -746,7 +746,9 @@ function AlunoAulas({
 }) {
   const [criandoAula, setCriandoAula] = useState(false);
   const [mostrarTodasProximas, setMostrarTodasProximas] = useState(false);
-  const LIMITE_PROXIMAS = 5;
+  const [mostrarTodoHistorico, setMostrarTodoHistorico] = useState(false);
+  const LIMITE_PROXIMAS = 3;
+  const LIMITE_HISTORICO = 3;
 
   function AulaRow({ aula }: { aula: Aula }) {
     const pendentes = tarefasAula.filter((t) => t.aula_id === aula.id && !t.concluida).length;
@@ -778,6 +780,8 @@ function AlunoAulas({
 
   const proximasVisiveis = mostrarTodasProximas ? proximasAulas : proximasAulas.slice(0, LIMITE_PROXIMAS);
   const proximasEscondidas = proximasAulas.length - proximasVisiveis.length;
+  const historicoVisiveis = mostrarTodoHistorico ? historicoAulas : historicoAulas.slice(0, LIMITE_HISTORICO);
+  const historicoEscondido = historicoAulas.length - historicoVisiveis.length;
 
   return (
     <div>
@@ -835,9 +839,25 @@ function AlunoAulas({
         {historicoAulas.length === 0 && (
           <div className="text-sm text-muted">Nenhuma aula anterior ainda.</div>
         )}
-        {historicoAulas.map((a) => (
+        {historicoVisiveis.map((a) => (
           <AulaRow key={a.id} aula={a} />
         ))}
+        {historicoEscondido > 0 && (
+          <button
+            onClick={() => setMostrarTodoHistorico(true)}
+            className="text-xs text-brand hover:underline"
+          >
+            Ver mais {historicoEscondido}
+          </button>
+        )}
+        {mostrarTodoHistorico && historicoAulas.length > LIMITE_HISTORICO && (
+          <button
+            onClick={() => setMostrarTodoHistorico(false)}
+            className="text-xs text-muted hover:underline"
+          >
+            Ver menos
+          </button>
+        )}
       </div>
     </div>
   );
