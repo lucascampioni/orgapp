@@ -10,6 +10,11 @@
  *   - POST /api/v1/bot/ (criar o bot) e o formato do corpo da resposta
  *   - GET /api/v1/bot/{id}/transcript/ e o formato dos segmentos
  *   - o payload que o Recall envia pro webhook quando a transcrição termina
+ *   - o payload do evento "transcript.data" de recording_config.realtime_endpoints
+ *     (docs.recall.ai/docs/bot-real-time-transcription) - usado em
+ *     extractTranscriptoRealtime() pra capturar a transcrição ao vivo, já
+ *     que o provedor aceito nessa conta (gladia_v2_streaming) não deixa um
+ *     transcript pronto pra buscar depois da call
  * Teste com uma reunião real antes de usar de verdade.
  */
 
@@ -33,8 +38,36 @@ function authHeaders() {
  * Escrito sem acesso à doc ao vivo (mesma ressalva do topo do arquivo); se
  * a Recall recusar o campo, o erro 400 devolvido aqui deve dizer o nome
  * certo do campo.
+ *
+ * PROVEDOR DE TRANSCRIÇÃO - histórico de por que é "gladia_v2_streaming":
+ * tentamos "gladia_v2_async_transcription" (deixaria um transcript pronto
+ * pra buscar depois da call) e a API recusou com 400, devolvendo a lista
+ * EXATA de provedores aceitos nessa conta - nenhuma variante assíncrona da
+ * Gladia está nela. Tentamos "assembly_ai_async_chunked" (está na lista),
+ * mas exige uma conta própria na AssemblyAI com credencial configurada no
+ * dashboard da Recall.ai, e o cliente não tinha isso configurado, além de
+ * não ter o "code_switching" (troca de idioma no meio da fala) que a
+ * Gladia tem e que o cliente queria manter. Resultado: ficamos com
+ * "gladia_v2_streaming" (tempo real, aceito nessa conta, sem precisar de
+ * conta externa) - mas esse provedor NÃO deixa nada gravado pra buscar
+ * depois (bot.recordings[].media_shortcuts.transcript nunca aparece).
+ * Por isso agora capturamos a transcrição ao vivo via
+ * recording_config.realtime_endpoints (webhook separado, ver
+ * app/api/recall/realtime-transcript/route.ts), guardando cada trecho em
+ * aulas.transcript_parcial conforme chega, em vez de pedir um transcript
+ * pronto no final.
  */
 export async function createBot(meetingUrl: string, webhookUrl: string, joinAt?: string) {
+  // O endpoint de transcrição em tempo real é separado do webhook_url de
+  // status do bot (coisas diferentes na API da Recall.ai) - deriva da
+  // mesma origem só pra não precisar mudar a assinatura dessa função nem
+  // quem chama ela. O "segredo" na query string é só uma trava simples
+  // (não é verificação de assinatura) pra barrar POST aleatório de fora,
+  // já que não achamos confirmação de que esses eventos vêm assinados
+  // como os de status (que usam Svix).
+  const origem = new URL(webhookUrl).origin;
+  const realtimeUrl = `${origem}/api/recall/realtime-transcript?segredo=${encodeURIComponent(process.env.RECALL_WEBHOOK_SECRET ?? "")}`;
+
   const res = await fetch(`${RECALL_API_BASE}/bot/`, {
     method: "POST",
     headers: authHeaders(),
@@ -43,25 +76,6 @@ export async function createBot(meetingUrl: string, webhookUrl: string, joinAt?:
       bot_name: "AI Lumina",
       webhook_url: webhookUrl,
       ...(joinAt ? { join_at: joinAt } : {}),
-      // O campo antigo "transcription_options" foi descontinuado pela
-      // Recall.ai (dava 400 "This field is not allowed"). No formato atual
-      // a transcrição precisa ser pedida por bot em recording_config -
-      // configurar a Gladia só no dashboard não liga a transcrição sozinho.
-      //
-      // "gladia_v2_streaming" (usado antes aqui) é tempo real (ao vivo) e
-      // não deixa um transcript recuperável depois que a call termina -
-      // bot.recordings[].media_shortcuts.transcript nunca aparecia. Troquei
-      // pra "gladia_v2_async_transcription" (doc da Recall.ai), mas a API
-      // rejeitou com 400 nessa conta - o erro devolveu a lista EXATA de
-      // provedores aceitos aqui, e nenhuma variante da Gladia está nela.
-      // "assembly_ai_async_chunked" está na lista e é assíncrono (o nome já
-      // diz - processa em pedaços depois da call, diferente dos vários
-      // "*_streaming" da mesma lista), então é o substituto. language_detection
-      // é a opção de idioma documentada pra esse provedor especificamente
-      // (sem um "code_switching" próprio como a Gladia tinha) - deve dar
-      // conta de aula que mistura português e inglês, mas não testei contra
-      // uma call real ainda.
-      //
       // video_mixed_mp4: null é o jeito documentado (API 1.11, caso de uso
       // "Transcribing without recording") de o bot NÃO gravar vídeo da
       // reunião - sem isso o Recall.ai grava por padrão mesmo só pedindo
@@ -70,11 +84,20 @@ export async function createBot(meetingUrl: string, webhookUrl: string, joinAt?:
         video_mixed_mp4: null,
         transcript: {
           provider: {
-            assembly_ai_async_chunked: {
-              language_detection: true,
+            gladia_v2_streaming: {
+              language_config: {
+                code_switching: true,
+              },
             },
           },
         },
+        realtime_endpoints: [
+          {
+            type: "webhook",
+            url: realtimeUrl,
+            events: ["transcript.data"],
+          },
+        ],
       },
     }),
   });
@@ -87,6 +110,39 @@ export async function createBot(meetingUrl: string, webhookUrl: string, joinAt?:
 
   const data = (await res.json()) as { id: string };
   return data.id;
+}
+
+/**
+ * Extrai um trecho de transcrição ao vivo do payload do evento
+ * "transcript.data" (recording_config.realtime_endpoints) - diferente do
+ * transcript pronto de "transcript.done", esse vem em pedaços conforme a
+ * fala acontece. Formato: data.data.words[].text (texto) e
+ * data.data.participant.name (quem falou, pode vir null). Devolve null se
+ * o payload não tiver nenhuma palavra (ex: evento de outro tipo).
+ */
+export function extractTranscriptoRealtime(
+  payload: unknown,
+): { botId: string; texto: string; falante: string | null } | null {
+  const botId = extractBotId(payload);
+  if (!botId || !payload || typeof payload !== "object") return null;
+
+  const obj = payload as Record<string, unknown>;
+  const data = obj.data as Record<string, unknown> | undefined;
+  const innerData = data?.data as Record<string, unknown> | undefined;
+  const words = innerData?.words as Record<string, unknown>[] | undefined;
+  if (!Array.isArray(words) || words.length === 0) return null;
+
+  const texto = words
+    .map((w) => (typeof w.text === "string" ? w.text : ""))
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  if (!texto) return null;
+
+  const participant = innerData?.participant as Record<string, unknown> | undefined;
+  const falante = typeof participant?.name === "string" ? participant.name : null;
+
+  return { botId, texto, falante };
 }
 
 /**

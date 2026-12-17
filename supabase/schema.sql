@@ -784,6 +784,29 @@ alter table public.aulas drop column if exists google_event_id;
 -- Horário da aula (a data já existia, mas era só a data sem hora).
 alter table public.aulas add column if not exists horario text;
 
+-- Transcrição capturada ao vivo via recording_config.realtime_endpoints do
+-- Recall.ai (ver lib/recall.ts) - o provedor de transcrição aceito pela
+-- conta (gladia_v2_streaming) só entrega o texto em tempo real, sem deixar
+-- um transcript pronto pra buscar depois da call. Então o webhook de
+-- tempo real (app/api/recall/realtime-transcript) vai acrescentando o que
+-- cada evento traz aqui, e isso vira o transcrito usado pela IA quando o
+-- bot termina.
+alter table public.aulas add column if not exists transcript_parcial text;
+
+-- Função separada (não um simples update direto) porque vários eventos de
+-- transcrição podem chegar quase ao mesmo tempo durante a aula - um
+-- read-then-write comum no código da aplicação correria risco de um
+-- evento sobrescrever o outro. Fazendo a concatenação dentro do próprio
+-- comando SQL, o Postgres garante que isso não se perde.
+create or replace function public.acrescentar_transcript_parcial(p_bot_id text, p_texto text)
+returns void
+language sql
+as $$
+  update public.aulas
+  set transcript_parcial = coalesce(transcript_parcial, '') || p_texto
+  where recall_bot_id = p_bot_id;
+$$;
+
 -- ---------------------------------------------------------------------
 -- Perfil da professora + cadastro fechado (só quem o admin liberou pode
 -- criar conta de professora - ver README pra como liberar um e-mail).

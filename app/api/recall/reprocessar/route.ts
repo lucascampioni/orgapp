@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
 
   const { data: aula, error: fetchError } = await supabase
     .from("aulas")
-    .select("id, aluno_id, professor_id, recall_bot_id")
+    .select("id, aluno_id, professor_id, recall_bot_id, transcript_parcial")
     .eq("id", aulaId)
     .single();
 
@@ -40,67 +40,74 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Essa aula não tem gravação com IA" }, { status: 400 });
   }
 
-  let transcriptId: string | null;
-  let recordingId: string | null;
-  let statusCode: string | null;
-  let statusMessage: string | null;
-  try {
-    ({ transcriptId, recordingId, statusCode, statusMessage } = await getTranscriptIdFromBot(
-      aula.recall_bot_id,
-    ));
-  } catch (err) {
-    console.error("Falha ao buscar transcript_id do bot", err);
-    const detail = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: `Falha ao buscar transcript: ${detail}` }, { status: 502 });
-  }
-  if (!transcriptId) {
-    // Bot terminou e tem gravação, mas nunca teve transcript nenhum - caso
-    // clássico de uma aula gravada antes do fix do provedor de streaming
-    // (ver createBot em lib/recall.ts): a gravação existe na Recall.ai, só
-    // nunca foi pedido um transcript assíncrono dela. Dispara agora e avisa
-    // pra tentar de novo em alguns minutos, em vez de só dizer "não achei".
-    if (recordingId && statusCode === "done") {
-      try {
-        await criarTranscriptAssincrono(recordingId);
-        // 400 (não 2xx) de propósito: res.ok precisa ser false pra essa
-        // mensagem aparecer pro usuário - o código no front só lê body.error
-        // quando a resposta não é "ok" (ver reprocessarAula em
-        // AlunoPerfil.tsx/CalendarioView.tsx), senão ela chamaria
-        // refreshAula e sumiria com a mensagem sem o usuário ver.
-        return NextResponse.json(
-          {
-            error:
-              "Essa gravação nunca tinha pedido uma transcrição processável - acabei de pedir agora. Tenta reprocessar de novo em alguns minutos.",
-          },
-          { status: 400 },
-        );
-      } catch (err) {
-        console.error("Falha ao disparar transcript assíncrono da gravação existente", err);
+  // Fonte principal: o texto capturado ao vivo via webhook em tempo real
+  // (ver app/api/recall/realtime-transcript) - é o que o provedor aceito
+  // nessa conta (gladia_v2_streaming) deixa disponível, já que ele não gera
+  // um transcript pronto pra buscar depois. Só cai no caminho antigo
+  // (buscar um transcript_id pronto, ou disparar um assíncrono numa
+  // gravação existente) se não tiver nada capturado ao vivo - ex: aula
+  // gravada antes dessa mudança existir.
+  let transcript = aula.transcript_parcial ?? "";
+
+  if (!transcript.trim()) {
+    let transcriptId: string | null;
+    let recordingId: string | null;
+    let statusCode: string | null;
+    let statusMessage: string | null;
+    try {
+      ({ transcriptId, recordingId, statusCode, statusMessage } = await getTranscriptIdFromBot(
+        aula.recall_bot_id,
+      ));
+    } catch (err) {
+      console.error("Falha ao buscar transcript_id do bot", err);
+      const detail = err instanceof Error ? err.message : String(err);
+      return NextResponse.json({ error: `Falha ao buscar transcript: ${detail}` }, { status: 502 });
+    }
+    if (!transcriptId) {
+      if (recordingId && statusCode === "done") {
+        try {
+          await criarTranscriptAssincrono(recordingId);
+          // 400 (não 2xx) de propósito: res.ok precisa ser false pra essa
+          // mensagem aparecer pro usuário - o código no front só lê
+          // body.error quando a resposta não é "ok" (ver reprocessarAula
+          // em AlunoPerfil.tsx/CalendarioView.tsx), senão ela chamaria
+          // refreshAula e sumiria com a mensagem sem o usuário ver.
+          return NextResponse.json(
+            {
+              error:
+                "Essa gravação nunca tinha pedido uma transcrição processável - acabei de pedir agora. Tenta reprocessar de novo em alguns minutos.",
+            },
+            { status: 400 },
+          );
+        } catch (err) {
+          console.error("Falha ao disparar transcript assíncrono da gravação existente", err);
+        }
       }
+
+      // status_changes dá um motivo de verdade em vez de um "não achei"
+      // cego - ex: bot ainda gravando, call terminou mas transcrição ainda
+      // processando, ou deu erro fatal (nesse caso o motivo aparece aqui).
+      const motivo =
+        statusCode === "fatal"
+          ? `o bot teve um erro na Recall.ai${statusMessage ? `: ${statusMessage}` : ""}`
+          : statusCode
+            ? `status atual do bot na Recall.ai: "${statusCode}"${statusMessage ? ` (${statusMessage})` : ""} - a transcrição pode ainda estar processando`
+            : "não consegui ler o status do bot na Recall.ai";
+      return NextResponse.json(
+        {
+          error: `Ainda não achei um transcript pronto pra essa gravação (${motivo}). Tenta de novo em alguns minutos.`,
+        },
+        { status: 400 },
+      );
     }
 
-    // status_changes dá um motivo de verdade em vez de um "não achei" cego -
-    // ex: bot ainda gravando, call terminou mas transcrição ainda
-    // processando, ou deu erro fatal (nesse caso o motivo aparece aqui).
-    const motivo =
-      statusCode === "fatal"
-        ? `o bot teve um erro na Recall.ai${statusMessage ? `: ${statusMessage}` : ""}`
-        : statusCode
-          ? `status atual do bot na Recall.ai: "${statusCode}"${statusMessage ? ` (${statusMessage})` : ""} - a transcrição pode ainda estar processando`
-          : "não consegui ler o status do bot na Recall.ai";
-    return NextResponse.json(
-      { error: `Ainda não achei um transcript pronto pra essa gravação (${motivo}). Tenta de novo em alguns minutos.` },
-      { status: 400 },
-    );
-  }
-
-  let transcript: string;
-  try {
-    transcript = await getTranscriptText(transcriptId);
-  } catch (err) {
-    console.error("Falha ao buscar transcript", err);
-    const detail = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: `Falha ao buscar transcript: ${detail}` }, { status: 502 });
+    try {
+      transcript = await getTranscriptText(transcriptId);
+    } catch (err) {
+      console.error("Falha ao buscar transcript", err);
+      const detail = err instanceof Error ? err.message : String(err);
+      return NextResponse.json({ error: `Falha ao buscar transcript: ${detail}` }, { status: 502 });
+    }
   }
 
   if (!transcript.trim()) {

@@ -1,8 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { Webhook } from "standardwebhooks";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { deleteBotMedia, extractBotId, extractTranscriptId, getTranscriptText } from "@/lib/recall";
-import { summarize, extractVocabulario, extractTarefas, type TarefaGerada } from "@/lib/resumo-ia";
+import {
+  deleteBotMedia,
+  extractBotId,
+  extractTranscriptId,
+  getTranscriptIdFromBot,
+  getTranscriptText,
+} from "@/lib/recall";
+import { finalizarAulaComTranscript } from "@/lib/finalizar-aula-ia";
 
 export async function POST(request: NextRequest) {
   try {
@@ -44,7 +50,7 @@ async function handlePost(request: NextRequest) {
 
   const { data: aula, error: fetchError } = await supabase
     .from("aulas")
-    .select("id, aluno_id, professor_id")
+    .select("id, aluno_id, professor_id, resumo_ia, transcript_parcial")
     .eq("recall_bot_id", botId)
     .single();
 
@@ -53,122 +59,49 @@ async function handlePost(request: NextRequest) {
     return NextResponse.json({ error: "Aula não encontrada" }, { status: 404 });
   }
 
-  // Só o evento transcript.done carrega o id da transcrição pronta - os
-  // outros eventos do bot (bot.done, recording.done etc.) chegam antes dela
-  // existir, então não tem o que buscar ainda.
-  const transcriptId = extractTranscriptId(payload);
-  if (!transcriptId) {
-    return NextResponse.json({ ok: true, skipped: "evento sem transcript pronto" });
+  if (aula.resumo_ia) {
+    return NextResponse.json({ ok: true, skipped: "aula já tem resumo" });
   }
 
+  // Caminho antigo: só o evento transcript.done carrega o id de um
+  // transcript pronto pra buscar (provedores assíncronos). O provedor
+  // aceito nessa conta (gladia_v2_streaming, ver lib/recall.ts) nunca gera
+  // esse evento - a transcrição é capturada ao vivo à parte (ver
+  // app/api/recall/realtime-transcript) e acumulada em
+  // aulas.transcript_parcial. Então, sem transcript_id, checamos se o bot
+  // já terminou e usamos esse texto acumulado em vez de esperar um
+  // transcript_id que nunca vai chegar.
+  const transcriptId = extractTranscriptId(payload);
   let transcript: string;
-  try {
-    transcript = await getTranscriptText(transcriptId);
-  } catch (err) {
-    console.error("Falha ao buscar transcript", err);
-    return NextResponse.json({ error: "Falha ao buscar transcript" }, { status: 502 });
+
+  if (transcriptId) {
+    try {
+      transcript = await getTranscriptText(transcriptId);
+    } catch (err) {
+      console.error("Falha ao buscar transcript", err);
+      return NextResponse.json({ error: "Falha ao buscar transcript" }, { status: 502 });
+    }
+  } else {
+    let statusCode: string | null;
+    try {
+      ({ statusCode } = await getTranscriptIdFromBot(botId));
+    } catch (err) {
+      console.error("Falha ao checar status do bot", err);
+      return NextResponse.json({ ok: true, skipped: "falha ao checar status do bot" });
+    }
+    if (statusCode !== "done") {
+      return NextResponse.json({ ok: true, skipped: "bot ainda não terminou" });
+    }
+    transcript = aula.transcript_parcial ?? "";
   }
 
   if (!transcript.trim()) {
     return NextResponse.json({ ok: true, skipped: "transcript vazio" });
   }
 
-  let resumo: string;
-  let tarefas: TarefaGerada[];
-  let vocabulario: { termo: string; significado?: string; exemplo?: string }[];
-  let topicos: string[];
-  let erros: {
-    frase_original: string;
-    correcao?: string;
-    explicacao?: string;
-    categoria: "grammar" | "vocabulary" | "pronunciation" | "word_choice" | "fluency";
-  }[];
-  let pontosPositivos: string[];
-  let pontosMelhorar: string[];
-  let sugestao: string;
-  try {
-    const [result, vocab, tarefasGeradas] = await Promise.all([
-      summarize(transcript),
-      extractVocabulario(transcript),
-      extractTarefas(transcript),
-    ]);
-    resumo = result.resumo;
-    tarefas = tarefasGeradas;
-    vocabulario = vocab;
-    topicos = result.topicos ?? [];
-    erros = result.erros ?? [];
-    pontosPositivos = result.pontos_positivos ?? [];
-    pontosMelhorar = result.pontos_melhorar ?? [];
-    sugestao = result.sugestao ?? "";
-  } catch (err) {
-    console.error("Falha ao gerar resumo com IA", err);
-    const detail = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: `Falha ao gerar resumo: ${detail}` }, { status: 502 });
-  }
-
-  const { error: updateError } = await supabase
-    .from("aulas")
-    .update({
-      resumo_ia: resumo,
-      topicos,
-      pontos_positivos: pontosPositivos,
-      pontos_melhorar: pontosMelhorar,
-      sugestao_ia: sugestao || null,
-    })
-    .eq("id", aula.id);
-
-  if (updateError) {
-    console.error("Falha ao salvar resumo_ia", updateError);
-  }
-
-  if (tarefas.length > 0) {
-    const { error: insertError } = await supabase.from("tarefas_aula").insert(
-      tarefas.map((t) => ({
-        aula_id: aula.id,
-        descricao: t.descricao,
-        tipo: t.tipo,
-        opcoes: t.tipo === "multipla_escolha" ? t.opcoes ?? null : null,
-        resposta_correta: t.tipo === "multipla_escolha" ? t.resposta_correta ?? null : null,
-      })),
-    );
-    if (insertError) {
-      console.error("Falha ao salvar tarefas_aula", insertError);
-    }
-  }
-
-  // Só dá pra registrar vocabulário se a aula estiver ligada a um aluno
-  // (aulas antigas, de antes dessa coluna existir, podem não ter).
-  if (vocabulario.length > 0 && aula.aluno_id) {
-    const { error: vocabError } = await supabase.from("vocabulario").insert(
-      vocabulario.map((v) => ({
-        aluno_id: aula.aluno_id,
-        aula_id: aula.id,
-        professor_id: aula.professor_id,
-        termo: v.termo,
-        significado: v.significado ?? null,
-        exemplo: v.exemplo ?? null,
-      })),
-    );
-    if (vocabError) {
-      console.error("Falha ao salvar vocabulario", vocabError);
-    }
-  }
-
-  if (erros.length > 0 && aula.aluno_id) {
-    const { error: errosError } = await supabase.from("erros_aula").insert(
-      erros.map((e) => ({
-        aluno_id: aula.aluno_id,
-        aula_id: aula.id,
-        professor_id: aula.professor_id,
-        frase_original: e.frase_original,
-        correcao: e.correcao ?? null,
-        explicacao: e.explicacao ?? null,
-        categoria: e.categoria,
-      })),
-    );
-    if (errosError) {
-      console.error("Falha ao salvar erros_aula", errosError);
-    }
+  const resultado = await finalizarAulaComTranscript(supabase, aula, transcript);
+  if (!resultado.ok) {
+    return NextResponse.json({ error: resultado.erro }, { status: 502 });
   }
 
   try {

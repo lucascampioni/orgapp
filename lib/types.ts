@@ -100,6 +100,7 @@ export interface Aula {
   meet_link: string | null;
   resumo_ia: string | null;
   recall_bot_id: string | null;
+  transcript_parcial: string | null;
   topicos: string[] | null;
   pontos_positivos: string[] | null;
   pontos_melhorar: string[] | null;
