@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Aluno, Aula, ErroAula, TarefaAula, Vocabulario } from "@/lib/types";
 import AulaModal from "@/components/AulaModal";
-import { TabButton, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/ui";
+import { inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/ui";
 
 const DIAS_SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const MESES = [
@@ -104,10 +104,6 @@ export default function CalendarioView({
   const [vocabulario, setVocabulario] = useState<Vocabulario[]>(initialVocabulario);
   const [erros, setErros] = useState<ErroAula[]>(initialErros);
   const [openAulaId, setOpenAulaId] = useState<string | null>(null);
-  // "nova" é a aba padrão (formulário simples de criar aula) - o calendário
-  // (grade do mês) é só uma segunda forma de escolher a data, não a porta
-  // de entrada principal pra criar uma aula.
-  const [view, setView] = useState<"nova" | "calendario">("nova");
   const [novaAulaData, setNovaAulaData] = useState(hojeStr());
 
   const alunoPorId = new Map(alunos.map((a) => [a.id, a]));
@@ -330,17 +326,8 @@ export default function CalendarioView({
     <div>
       <h1 className="mb-4 text-2xl font-semibold tracking-tight text-ink">Agendar aula</h1>
 
-      <div className="mb-5 flex flex-wrap gap-2">
-        <TabButton active={view === "nova"} label="Nova aula" onClick={() => setView("nova")} />
-        <TabButton
-          active={view === "calendario"}
-          label="Calendário"
-          onClick={() => setView("calendario")}
-        />
-      </div>
-
-      {view === "nova" && (
-        <>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2">
           <FormNovaAula
             data={novaAulaData}
             onChangeData={setNovaAulaData}
@@ -380,29 +367,38 @@ export default function CalendarioView({
               })}
             </div>
           </section>
-        </>
-      )}
+        </div>
 
-      {view === "calendario" && (
-        <>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <button onClick={mesAnterior} className={secondaryButtonClass}>
-                ← Anterior
-              </button>
-              <span className="min-w-[140px] text-center text-sm font-medium text-ink">
-                {MESES[mes]} {ano}
-              </span>
-              <button onClick={mesSeguinte} className={secondaryButtonClass}>
-                Seguinte →
-              </button>
-            </div>
+        {/* Calendário como auxílio, não como fluxo principal: só pra
+            professora bater o olho no que já tem marcado antes de escolher
+            a data da aula nova, e evitar marcar aulas em cima umas das
+            outras. Clicar num dia preenche a data no formulário ao lado -
+            não precisa trocar de tela/aba pra isso. */}
+        <aside className="rounded-xl border border-border bg-surface p-3 lg:col-span-1">
+          <div className="mb-2 flex items-center justify-between">
+            <button
+              onClick={mesAnterior}
+              title="Mês anterior"
+              className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface-2 hover:text-ink"
+            >
+              ←
+            </button>
+            <span className="text-xs font-medium text-ink">
+              {MESES[mes]} {ano}
+            </span>
+            <button
+              onClick={mesSeguinte}
+              title="Próximo mês"
+              className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface-2 hover:text-ink"
+            >
+              →
+            </button>
           </div>
 
-          <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border border-border bg-border">
+          <div className="grid grid-cols-7 gap-1">
             {DIAS_SEMANA.map((d) => (
-              <div key={d} className="bg-surface-2 p-2 text-center text-xs font-medium uppercase text-muted">
-                {d}
+              <div key={d} className="text-center text-[10px] font-medium uppercase text-faint">
+                {d[0]}
               </div>
             ))}
             {grade.map((dia) => {
@@ -410,59 +406,45 @@ export default function CalendarioView({
               const doMes = dia.getMonth() === mes;
               const aulasDoDia = aulasPorDia.get(iso) ?? [];
               const isHoje = iso === hojeISO;
+              const isSelecionado = iso === novaAulaData;
 
               return (
-                <div
+                <button
                   key={iso}
-                  className={`min-h-[116px] bg-surface p-1.5 ${doMes ? "" : "opacity-40"}`}
+                  onClick={() => setNovaAulaData(iso)}
+                  title={
+                    aulasDoDia.length > 0
+                      ? aulasDoDia
+                          .map((a) => `${a.horario ? `${a.horario} ` : ""}${alunoPorId.get(a.aluno_id ?? "")?.nome ?? "Sem aluno"}`)
+                          .join("\n")
+                      : undefined
+                  }
+                  className={`flex h-9 flex-col items-center justify-center rounded-md text-[11px] transition ${
+                    doMes ? "" : "opacity-35"
+                  } ${
+                    isSelecionado
+                      ? "bg-brand text-brand-ink"
+                      : isHoje
+                        ? "border border-brand text-ink"
+                        : "text-ink hover:bg-surface-2"
+                  }`}
                 >
-                  <div className="mb-1 flex items-center justify-between">
+                  <span className={isSelecionado ? "font-semibold" : ""}>{dia.getDate()}</span>
+                  {aulasDoDia.length > 0 && (
                     <span
-                      className={`text-[11px] ${
-                        isHoje
-                          ? "flex h-5 w-5 items-center justify-center rounded-full bg-brand font-semibold text-brand-ink"
-                          : "text-muted"
+                      className={`mt-0.5 h-1 w-1 rounded-full ${
+                        isSelecionado ? "bg-brand-ink" : "bg-brand"
                       }`}
-                    >
-                      {dia.getDate()}
-                    </span>
-                    <button
-                      onClick={() => {
-                        setNovaAulaData(iso);
-                        setView("nova");
-                      }}
-                      title="Nova aula"
-                      className="flex h-5 w-5 items-center justify-center rounded-full text-muted transition hover:bg-surface-2 hover:text-brand"
-                    >
-                      +
-                    </button>
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    {aulasDoDia.map((a) => {
-                      const aluno = a.aluno_id ? alunoPorId.get(a.aluno_id) : null;
-                      return (
-                        <button
-                          key={a.id}
-                          onClick={() => setOpenAulaId(a.id)}
-                          className={`truncate rounded px-2 py-1 text-left text-xs transition ${
-                            a.status === "dada"
-                              ? "bg-success/20 text-success"
-                              : "bg-brand/15 text-brand"
-                          }`}
-                          title={`${a.horario ? `${a.horario} · ` : ""}${aluno?.nome ?? "Sem aluno"} · ${a.titulo}`}
-                        >
-                          {a.horario ? `${a.horario} ` : ""}
-                          {aluno?.nome ?? "Sem aluno"}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                    />
+                  )}
+                </button>
               );
             })}
           </div>
-        </>
-      )}
+
+          <p className="mt-2 text-[11px] text-muted">Clique num dia pra usar essa data na aula nova.</p>
+        </aside>
+      </div>
 
       {openAula && (
         <AulaModal
