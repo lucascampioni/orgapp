@@ -21,56 +21,53 @@
   --color-danger: var(--danger);
   --color-teal: var(--teal);
   --color-violet: var(--violet);
-  --color-accent-amber: var(--accent-amber);
 }
 
-/* Tema claro (padrão) - paleta neutra fria (slate), superfícies brancas e
-   azul-índigo institucional como cor primária (era âmbar; o âmbar do sol
-   da logo virou --accent-amber, um acento pontual, não mais a cor base
-   usada em botões/links/estado ativo em todo o app). */
+/* Tema claro (padrão) - segunda repaginação do app: saiu o slate+índigo
+   "SaaS corporativo", entrou uma paleta quente (creme/âmbar) que volta a
+   abraçar o nome "Lumina" (luz/sol) como cor primária de verdade, não só
+   um acento na logo - simplifica o conjunto de tokens (não precisa mais
+   de uma cor separada só pra logo, --accent-amber, já que a marca inteira
+   usa essa família de cor agora). */
 :root {
-  --bg: #f8fafc;
+  --bg: #faf8f2;
   --surface: #ffffff;
-  --surface-2: #f1f5f9;
-  --surface-3: #e2e8f0;
-  --border: #e2e8f0;
-  --ink: #0f172a;
-  --muted: #64748b;
-  --faint: #94a3b8;
+  --surface-2: #f3eee1;
+  --surface-3: #e9e0cc;
+  --border: #e6ddc9;
+  --ink: #241d10;
+  --muted: #7a6f58;
+  --faint: #a69a7e;
 
-  --brand: #4f46e5;
-  --brand-strong: #4338ca;
+  --brand: #b8650f;
+  --brand-strong: #96520c;
   --brand-ink: #ffffff;
 
-  --success: #16a34a;
-  --danger: #dc2626;
-  --teal: #0891b2;
-  --violet: #7c3aed;
-
-  --accent-amber: #f2a93b;
+  --success: #3f7d4a;
+  --danger: #b3432f;
+  --teal: #2f7d74;
+  --violet: #7d4f8a;
 }
 
 /* Tema escuro, ligado via data-theme="dark" no <html> (components/ThemeToggle.tsx). */
 :root[data-theme="dark"] {
-  --bg: #020617;
-  --surface: #0f172a;
-  --surface-2: #1e293b;
-  --surface-3: #2a3749;
-  --border: #243043;
-  --ink: #f1f5f9;
-  --muted: #94a3b8;
-  --faint: #64748b;
+  --bg: #17120a;
+  --surface: #211a10;
+  --surface-2: #2c2316;
+  --surface-3: #392d1b;
+  --border: #3c301d;
+  --ink: #f6efdf;
+  --muted: #b9ab8c;
+  --faint: #7d725a;
 
-  --brand: #6366f1;
-  --brand-strong: #818cf8;
-  --brand-ink: #ffffff;
+  --brand: #e0a23d;
+  --brand-strong: #f0b65a;
+  --brand-ink: #211a10;
 
-  --success: #22c55e;
-  --danger: #f87171;
-  --teal: #22d3ee;
-  --violet: #a78bfa;
-
-  --accent-amber: #f2a93b;
+  --success: #6fae76;
+  --danger: #d97860;
+  --teal: #5bb3a8;
+  --violet: #b08cc0;
 }
 
 html,

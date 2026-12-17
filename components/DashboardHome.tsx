@@ -10,6 +10,7 @@ import {
   Users,
   Video,
   Wallet,
+  Repeat,
 } from "lucide-react";
 import type { Aluno, AlunoProfessor, Aula, Pagamento, TarefaAula, Vocabulario } from "@/lib/types";
 import { Avatar, hoje } from "@/components/ui";
@@ -57,11 +58,6 @@ function fimDaSemana() {
   return d.toISOString().slice(0, 10);
 }
 
-function inicioDoMes() {
-  const d = new Date();
-  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10);
-}
-
 function mesAbreviado(iso: string) {
   return new Date(`${iso}T00:00:00`)
     .toLocaleDateString("pt-BR", { month: "short" })
@@ -69,30 +65,28 @@ function mesAbreviado(iso: string) {
     .toUpperCase();
 }
 
-function StatCard({
+/** Versão compacta do StatCard - os números de apoio (tarefas, pagamentos)
+ * ficam numa fileira secundária, discreta, abaixo do que importa de
+ * verdade na tela inicial (marcar aula com o aluno). */
+function MiniStat({
   icon: Icon,
   label,
   value,
-  contexto,
   href,
 }: {
-  icon: ComponentType<{ size?: number; strokeWidth?: number }>;
+  icon: ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
   label: string;
   value: number | string;
-  contexto?: string | null;
   href: string;
 }) {
   return (
     <Link
       href={href}
-      className="rounded-xl border border-border bg-surface p-4 transition hover:border-brand/40 hover:shadow-sm"
+      className="flex items-center gap-2.5 rounded-lg border border-border bg-surface px-3 py-2.5 transition hover:border-brand/40"
     >
-      <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-lg bg-brand/10 text-brand">
-        <Icon size={18} strokeWidth={2} />
-      </div>
-      <div className="text-xs font-medium text-muted">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tracking-tight text-ink">{value}</div>
-      {contexto && <div className="mt-0.5 text-xs text-muted">{contexto}</div>}
+      <Icon size={16} strokeWidth={2} className="shrink-0 text-muted" />
+      <span className="text-sm font-semibold text-ink">{value}</span>
+      <span className="truncate text-xs text-muted">{label}</span>
     </Link>
   );
 }
@@ -174,16 +168,12 @@ export default function DashboardHome({
 
   const inicioSemana = inicioDaSemana();
   const fimSemana = fimDaSemana();
-  const inicioMes = inicioDoMes();
 
   const aulasEstaSemana = aulas.filter(
     (a) => a.data && a.data >= inicioSemana && a.data <= fimSemana,
   ).length;
-  const aulasHoje = aulas.filter((a) => a.data === hojeStr).length;
   const tarefasPendentes = tarefasAula.filter((t) => !t.concluida).length;
-  const alunosNovosEsteMes = alunos.filter((a) => a.criado_em >= inicioMes).length;
   const pagamentosEmAberto = pagamentos.filter((p) => !p.pago_em);
-  const pagamentosVencidos = pagamentosEmAberto.filter((p) => p.vencimento < hojeStr).length;
 
   const alunoPorId = new Map(alunos.map((a) => [a.id, a]));
   const vinculoPorAluno = new Map(alunoProfessor.map((v) => [v.aluno_id, v]));
@@ -248,118 +238,101 @@ export default function DashboardHome({
 
   return (
     <div>
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">{textoSaudacao}</h1>
-          <p className="mt-1 text-sm text-muted">{dataPorExtenso()}</p>
+      <header className="mb-6">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">{textoSaudacao}</h1>
+        <p className="mt-1 text-sm text-muted">{dataPorExtenso()}</p>
+      </header>
+
+      {/* A ação central do app hoje: marcar uma aula com um aluno (com
+          recorrência, se quiser) - tudo o resto na tela é secundário a
+          isso. */}
+      <section className="mb-6 flex flex-col items-start gap-4 rounded-2xl border border-brand/20 bg-brand/5 p-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-4">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand text-brand-ink">
+            <CalendarDays size={22} strokeWidth={2} />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-ink">Marcar uma aula</h2>
+            <p className="mt-0.5 text-sm text-muted">
+              Escolha o aluno, a data e, se quiser, repita toda semana.
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Link
-            href="/alunos"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium text-ink transition hover:bg-surface-2"
-          >
-            <UserPlus size={16} strokeWidth={2} />
-            Novo aluno
-          </Link>
+        <div className="flex w-full items-center gap-2 sm:w-auto">
           <Link
             href="/calendario"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-sm font-semibold text-brand-ink transition hover:bg-brand-strong"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-brand-ink transition hover:bg-brand-strong sm:flex-none"
           >
             <Plus size={16} strokeWidth={2} />
             Nova aula
           </Link>
+          <Link
+            href="/alunos"
+            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-4 py-2.5 text-sm font-medium text-ink transition hover:bg-surface-2 sm:flex-none"
+          >
+            <UserPlus size={16} strokeWidth={2} />
+            Novo aluno
+          </Link>
         </div>
-      </header>
+      </section>
 
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard
-          icon={Users}
-          label="Alunos ativos"
-          value={alunos.length}
-          contexto={alunosNovosEsteMes > 0 ? `+${alunosNovosEsteMes} este mês` : null}
-          href="/alunos"
-        />
-        <StatCard
-          icon={CalendarDays}
-          label="Aulas esta semana"
-          value={aulasEstaSemana}
-          contexto={aulasHoje > 0 ? `${aulasHoje} hoje` : null}
-          href="/calendario"
-        />
-        <StatCard
-          icon={CheckSquare}
-          label="Tarefas pendentes"
-          value={tarefasPendentes}
-          href="/tarefas"
-        />
-        <StatCard
-          icon={Wallet}
-          label="Pagamentos em aberto"
-          value={pagamentosEmAberto.length}
-          contexto={pagamentosVencidos > 0 ? `${pagamentosVencidos} vencido(s)` : null}
-          href="/pagamentos"
-        />
-      </div>
+      <DashboardCard
+        title="Próximas aulas"
+        verLink={{ href: "/calendario", label: "Ver calendário" }}
+        className="mb-6"
+      >
+        {proximasAulas.length === 0 ? (
+          <EmptyState
+            icon={CalendarDays}
+            titulo="Nenhuma aula agendada"
+            descricao="Que tal marcar a próxima aula com um aluno?"
+            acao={{ href: "/calendario", label: "Agendar aula", icon: Plus }}
+          />
+        ) : (
+          <div className="divide-y divide-border">
+            {proximasAulas.map((a) => {
+              const aluno = a.aluno_id ? alunoPorId.get(a.aluno_id) : null;
+              const vinculo = a.aluno_id ? vinculoPorAluno.get(a.aluno_id) : null;
+              const detalhe = [vinculo?.idioma, a.horario].filter(Boolean).join(" · ");
+              return (
+                <Link
+                  key={a.id}
+                  href={aluno ? `/alunos/${aluno.id}` : "/alunos"}
+                  className="flex items-center gap-3 px-4 py-3 transition hover:bg-surface-2"
+                >
+                  <div className="flex w-12 shrink-0 flex-col items-center justify-center rounded-lg bg-surface-2 py-1.5">
+                    <span className="text-[10px] font-medium text-muted">
+                      {a.data ? mesAbreviado(a.data) : "-"}
+                    </span>
+                    <span className="text-base font-semibold leading-none text-ink">
+                      {a.data ? new Date(`${a.data}T00:00:00`).getDate() : "-"}
+                    </span>
+                  </div>
+                  {aluno && <Avatar nome={aluno.nome} size="sm" />}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium text-ink">
+                      {aluno?.nome ?? "Sem aluno"}
+                    </div>
+                    <div className="mt-0.5 truncate text-xs text-muted">{detalhe || a.titulo}</div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {aluno?.nivel_cefr && (
+                      <span className="rounded-full border border-border px-1.5 py-0.5 text-[10px] font-medium uppercase text-muted">
+                        {aluno.nivel_cefr}
+                      </span>
+                    )}
+                    {a.meet_link && <Video size={14} strokeWidth={2} className="text-teal" />}
+                    {a.recall_bot_id && <Sparkles size={14} strokeWidth={2} className="text-violet" />}
+                    <ChevronRight size={16} strokeWidth={2} className="text-faint" />
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </DashboardCard>
 
       <div className="mb-6 grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <DashboardCard
-          title="Próximas aulas"
-          verLink={{ href: "/calendario", label: "Ver calendário" }}
-          className="lg:col-span-2"
-        >
-          {proximasAulas.length === 0 ? (
-            <EmptyState
-              icon={CalendarDays}
-              titulo="Nenhuma aula agendada"
-              descricao="Que tal marcar a próxima aula com um aluno?"
-              acao={{ href: "/calendario", label: "Agendar aula", icon: Plus }}
-            />
-          ) : (
-            <div className="divide-y divide-border">
-              {proximasAulas.map((a) => {
-                const aluno = a.aluno_id ? alunoPorId.get(a.aluno_id) : null;
-                const vinculo = a.aluno_id ? vinculoPorAluno.get(a.aluno_id) : null;
-                const detalhe = [vinculo?.idioma, a.horario].filter(Boolean).join(" · ");
-                return (
-                  <Link
-                    key={a.id}
-                    href={aluno ? `/alunos/${aluno.id}` : "/alunos"}
-                    className="flex items-center gap-3 px-4 py-3 transition hover:bg-surface-2"
-                  >
-                    <div className="flex w-12 shrink-0 flex-col items-center justify-center rounded-lg bg-surface-2 py-1.5">
-                      <span className="text-[10px] font-medium text-muted">
-                        {a.data ? mesAbreviado(a.data) : "-"}
-                      </span>
-                      <span className="text-base font-semibold leading-none text-ink">
-                        {a.data ? new Date(`${a.data}T00:00:00`).getDate() : "-"}
-                      </span>
-                    </div>
-                    {aluno && <Avatar nome={aluno.nome} size="sm" />}
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium text-ink">
-                        {aluno?.nome ?? "Sem aluno"}
-                      </div>
-                      <div className="mt-0.5 truncate text-xs text-muted">{detalhe || a.titulo}</div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      {aluno?.nivel_cefr && (
-                        <span className="rounded-full border border-border px-1.5 py-0.5 text-[10px] font-medium uppercase text-muted">
-                          {aluno.nivel_cefr}
-                        </span>
-                      )}
-                      {a.meet_link && <Video size={14} strokeWidth={2} className="text-teal" />}
-                      {a.recall_bot_id && (
-                        <Sparkles size={14} strokeWidth={2} className="text-violet" />
-                      )}
-                      <ChevronRight size={16} strokeWidth={2} className="text-faint" />
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-        </DashboardCard>
-
         <DashboardCard title="Alunos recentes" verLink={{ href: "/alunos", label: "Ver todos" }}>
           {alunosRecentes.length === 0 ? (
             <EmptyState
@@ -397,6 +370,34 @@ export default function DashboardHome({
             </div>
           )}
         </DashboardCard>
+
+        {/* Números de apoio - discretos, não competem com "marcar aula". */}
+        <div className="grid grid-cols-2 gap-2.5 content-start lg:col-span-2 lg:grid-cols-4">
+          <MiniStat
+            icon={Users}
+            label="alunos ativos"
+            value={alunos.length}
+            href="/alunos"
+          />
+          <MiniStat
+            icon={Repeat}
+            label="aulas esta semana"
+            value={aulasEstaSemana}
+            href="/calendario"
+          />
+          <MiniStat
+            icon={CheckSquare}
+            label="tarefas pendentes"
+            value={tarefasPendentes}
+            href="/tarefas"
+          />
+          <MiniStat
+            icon={Wallet}
+            label="pagtos em aberto"
+            value={pagamentosEmAberto.length}
+            href="/pagamentos"
+          />
+        </div>
       </div>
 
       {insights.length > 0 && (
