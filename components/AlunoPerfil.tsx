@@ -744,6 +744,10 @@ function AlunoAulas({
   onAddAula: (fields: CamposNovaAula) => Promise<string | null>;
   onOpenAula: (id: string) => void;
 }) {
+  const [criandoAula, setCriandoAula] = useState(false);
+  const [mostrarTodasProximas, setMostrarTodasProximas] = useState(false);
+  const LIMITE_PROXIMAS = 5;
+
   function AulaRow({ aula }: { aula: Aula }) {
     const pendentes = tarefasAula.filter((t) => t.aula_id === aula.id && !t.concluida).length;
     return (
@@ -772,15 +776,32 @@ function AlunoAulas({
     );
   }
 
+  const proximasVisiveis = mostrarTodasProximas ? proximasAulas : proximasAulas.slice(0, LIMITE_PROXIMAS);
+  const proximasEscondidas = proximasAulas.length - proximasVisiveis.length;
+
   return (
     <div>
       <div className="mb-4">
-        <FormAula
-          data={novaAulaData}
-          onChangeData={onChangeNovaAulaData}
-          alunoIdFixo={alunoId}
-          onAdd={onAddAula}
-        />
+        {criandoAula ? (
+          <>
+            <FormAula
+              data={novaAulaData}
+              onChangeData={onChangeNovaAulaData}
+              alunoIdFixo={alunoId}
+              onAdd={onAddAula}
+            />
+            <button
+              onClick={() => setCriandoAula(false)}
+              className="mt-2 text-xs text-muted hover:text-ink"
+            >
+              Cancelar
+            </button>
+          </>
+        ) : (
+          <button onClick={() => setCriandoAula(true)} className={primaryButtonClass}>
+            + Nova aula
+          </button>
+        )}
       </div>
 
       <div className="mb-2 text-xs font-medium text-muted">Próximas aulas</div>
@@ -788,9 +809,25 @@ function AlunoAulas({
         {proximasAulas.length === 0 && (
           <div className="text-sm text-muted">Nenhuma aula agendada.</div>
         )}
-        {proximasAulas.map((a) => (
+        {proximasVisiveis.map((a) => (
           <AulaRow key={a.id} aula={a} />
         ))}
+        {proximasEscondidas > 0 && (
+          <button
+            onClick={() => setMostrarTodasProximas(true)}
+            className="text-xs text-brand hover:underline"
+          >
+            Ver mais {proximasEscondidas}
+          </button>
+        )}
+        {mostrarTodasProximas && proximasAulas.length > LIMITE_PROXIMAS && (
+          <button
+            onClick={() => setMostrarTodasProximas(false)}
+            className="text-xs text-muted hover:underline"
+          >
+            Ver menos
+          </button>
+        )}
       </div>
 
       <div className="mb-2 text-xs font-medium text-muted">Histórico</div>
