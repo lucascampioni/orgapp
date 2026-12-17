@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Aluno, Aula, ErroAula, TarefaAula, Vocabulario } from "@/lib/types";
 import AulaModal from "@/components/AulaModal";
-import { ModalShell, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/ui";
+import { TabButton, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/ui";
 
 const DIAS_SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const MESES = [
@@ -104,7 +104,11 @@ export default function CalendarioView({
   const [vocabulario, setVocabulario] = useState<Vocabulario[]>(initialVocabulario);
   const [erros, setErros] = useState<ErroAula[]>(initialErros);
   const [openAulaId, setOpenAulaId] = useState<string | null>(null);
-  const [diaNovaAula, setDiaNovaAula] = useState<string | null>(null);
+  // "nova" é a aba padrão (formulário simples de criar aula) - o calendário
+  // (grade do mês) é só uma segunda forma de escolher a data, não a porta
+  // de entrada principal pra criar uma aula.
+  const [view, setView] = useState<"nova" | "calendario">("nova");
+  const [novaAulaData, setNovaAulaData] = useState(hojeStr());
 
   const alunoPorId = new Map(alunos.map((a) => [a.id, a]));
   const aulasPorDia = useMemo(() => {
@@ -149,7 +153,6 @@ export default function CalendarioView({
     }
     const novasAulas = rows as Aula[];
     setAulas((prev) => [...prev, ...novasAulas]);
-    setDiaNovaAula(null);
 
     // Já tem link+data+horário desde a criação - agenda o bot pra entrar
     // sozinho em cada ocorrência, sem precisar reabrir aula por aula.
@@ -325,121 +328,141 @@ export default function CalendarioView({
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-2xl font-semibold text-ink">Calendário</h1>
-        <div className="flex items-center gap-2">
-          <button onClick={mesAnterior} className={secondaryButtonClass}>
-            ← Anterior
-          </button>
-          <span className="min-w-[140px] text-center text-sm font-medium text-ink">
-            {MESES[mes]} {ano}
-          </span>
-          <button onClick={mesSeguinte} className={secondaryButtonClass}>
-            Seguinte →
-          </button>
-        </div>
+      <h1 className="mb-4 text-2xl font-semibold tracking-tight text-ink">Agendar aula</h1>
+
+      <div className="mb-5 flex flex-wrap gap-2">
+        <TabButton active={view === "nova"} label="Nova aula" onClick={() => setView("nova")} />
+        <TabButton
+          active={view === "calendario"}
+          label="Calendário"
+          onClick={() => setView("calendario")}
+        />
       </div>
 
-      <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border border-border bg-border">
-        {DIAS_SEMANA.map((d) => (
-          <div key={d} className="bg-surface-2 p-2 text-center text-xs font-medium uppercase text-muted">
-            {d}
-          </div>
-        ))}
-        {grade.map((dia) => {
-          const iso = paraISO(dia);
-          const doMes = dia.getMonth() === mes;
-          const aulasDoDia = aulasPorDia.get(iso) ?? [];
-          const isHoje = iso === hojeISO;
+      {view === "nova" && (
+        <>
+          <FormNovaAula
+            data={novaAulaData}
+            onChangeData={setNovaAulaData}
+            alunos={alunos}
+            onAdd={addAula}
+            onVerCalendario={() => setView("calendario")}
+          />
 
-          return (
-            <div
-              key={iso}
-              className={`min-h-[116px] bg-surface p-1.5 ${doMes ? "" : "opacity-40"}`}
-            >
-              <div className="mb-1 flex items-center justify-between">
-                <span
-                  className={`text-[11px] ${
-                    isHoje
-                      ? "flex h-5 w-5 items-center justify-center rounded-full bg-brand font-semibold text-brand-ink"
-                      : "text-muted"
-                  }`}
-                >
-                  {dia.getDate()}
-                </span>
-                <button
-                  onClick={() => setDiaNovaAula(iso)}
-                  title="Nova aula"
-                  className="flex h-5 w-5 items-center justify-center rounded-full text-muted transition hover:bg-surface-2 hover:text-brand"
-                >
-                  +
-                </button>
-              </div>
-              <div className="flex flex-col gap-1">
-                {aulasDoDia.map((a) => {
-                  const aluno = a.aluno_id ? alunoPorId.get(a.aluno_id) : null;
-                  return (
-                    <button
-                      key={a.id}
-                      onClick={() => setOpenAulaId(a.id)}
-                      className={`truncate rounded px-2 py-1 text-left text-xs transition ${
-                        a.status === "dada"
-                          ? "bg-success/20 text-success"
-                          : "bg-brand/15 text-brand"
-                      }`}
-                      title={`${a.horario ? `${a.horario} · ` : ""}${aluno?.nome ?? "Sem aluno"} · ${a.titulo}`}
-                    >
-                      {a.horario ? `${a.horario} ` : ""}
-                      {aluno?.nome ?? "Sem aluno"}
-                    </button>
-                  );
-                })}
-              </div>
+          <section className="mt-6">
+            <h2 className="mb-2 text-sm font-semibold text-ink">Próximas aulas</h2>
+            <div className="flex flex-col gap-2">
+              {proximasAulas.length === 0 && (
+                <div className="text-sm text-muted">Nenhuma aula agendada.</div>
+              )}
+              {proximasAulas.map((a) => {
+                const aluno = a.aluno_id ? alunoPorId.get(a.aluno_id) : null;
+                return (
+                  <button
+                    key={a.id}
+                    onClick={() => setOpenAulaId(a.id)}
+                    className="flex items-center justify-between rounded-lg border border-border bg-surface p-3 text-left transition hover:border-brand"
+                  >
+                    <div>
+                      <div className="text-sm text-ink">{aluno?.nome ?? "Sem aluno"}</div>
+                      <div className="text-xs text-muted">
+                        {a.titulo}
+                        {a.data ? ` · ${a.data}` : ""}
+                        {a.horario ? ` · ${a.horario}` : ""}
+                      </div>
+                    </div>
+                    {aluno?.nivel_cefr && (
+                      <span className="rounded-full border border-border px-2 py-0.5 text-[11px] uppercase text-muted">
+                        {aluno.nivel_cefr}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-          );
-        })}
-      </div>
+          </section>
+        </>
+      )}
 
-      <section className="mt-6">
-        <h2 className="mb-2 font-display text-sm font-semibold text-ink">Hoje e próximos dias</h2>
-        <div className="flex flex-col gap-2">
-          {proximasAulas.length === 0 && (
-            <div className="text-sm text-muted">Nenhuma aula agendada.</div>
-          )}
-          {proximasAulas.map((a) => {
-            const aluno = a.aluno_id ? alunoPorId.get(a.aluno_id) : null;
-            return (
-              <button
-                key={a.id}
-                onClick={() => setOpenAulaId(a.id)}
-                className="flex items-center justify-between rounded-lg border border-border bg-surface p-3 text-left transition hover:border-brand"
-              >
-                <div>
-                  <div className="text-sm text-ink">{aluno?.nome ?? "Sem aluno"}</div>
-                  <div className="text-xs text-muted">
-                    {a.titulo}
-                    {a.data ? ` · ${a.data}` : ""}
-                    {a.horario ? ` · ${a.horario}` : ""}
+      {view === "calendario" && (
+        <>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <button onClick={mesAnterior} className={secondaryButtonClass}>
+                ← Anterior
+              </button>
+              <span className="min-w-[140px] text-center text-sm font-medium text-ink">
+                {MESES[mes]} {ano}
+              </span>
+              <button onClick={mesSeguinte} className={secondaryButtonClass}>
+                Seguinte →
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border border-border bg-border">
+            {DIAS_SEMANA.map((d) => (
+              <div key={d} className="bg-surface-2 p-2 text-center text-xs font-medium uppercase text-muted">
+                {d}
+              </div>
+            ))}
+            {grade.map((dia) => {
+              const iso = paraISO(dia);
+              const doMes = dia.getMonth() === mes;
+              const aulasDoDia = aulasPorDia.get(iso) ?? [];
+              const isHoje = iso === hojeISO;
+
+              return (
+                <div
+                  key={iso}
+                  className={`min-h-[116px] bg-surface p-1.5 ${doMes ? "" : "opacity-40"}`}
+                >
+                  <div className="mb-1 flex items-center justify-between">
+                    <span
+                      className={`text-[11px] ${
+                        isHoje
+                          ? "flex h-5 w-5 items-center justify-center rounded-full bg-brand font-semibold text-brand-ink"
+                          : "text-muted"
+                      }`}
+                    >
+                      {dia.getDate()}
+                    </span>
+                    <button
+                      onClick={() => {
+                        setNovaAulaData(iso);
+                        setView("nova");
+                      }}
+                      title="Nova aula"
+                      className="flex h-5 w-5 items-center justify-center rounded-full text-muted transition hover:bg-surface-2 hover:text-brand"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    {aulasDoDia.map((a) => {
+                      const aluno = a.aluno_id ? alunoPorId.get(a.aluno_id) : null;
+                      return (
+                        <button
+                          key={a.id}
+                          onClick={() => setOpenAulaId(a.id)}
+                          className={`truncate rounded px-2 py-1 text-left text-xs transition ${
+                            a.status === "dada"
+                              ? "bg-success/20 text-success"
+                              : "bg-brand/15 text-brand"
+                          }`}
+                          title={`${a.horario ? `${a.horario} · ` : ""}${aluno?.nome ?? "Sem aluno"} · ${a.titulo}`}
+                        >
+                          {a.horario ? `${a.horario} ` : ""}
+                          {aluno?.nome ?? "Sem aluno"}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-                {aluno?.nivel_cefr && (
-                  <span className="rounded-full border border-border px-2 py-0.5 text-[11px] uppercase text-muted">
-                    {aluno.nivel_cefr}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {diaNovaAula && (
-        <NovaAulaDia
-          data={diaNovaAula}
-          alunos={alunos}
-          onAdd={addAula}
-          onClose={() => setDiaNovaAula(null)}
-        />
+              );
+            })}
+          </div>
+        </>
       )}
 
       {openAula && (
@@ -467,13 +490,15 @@ export default function CalendarioView({
   );
 }
 
-function NovaAulaDia({
+function FormNovaAula({
   data,
+  onChangeData,
   alunos,
   onAdd,
-  onClose,
+  onVerCalendario,
 }: {
   data: string;
+  onChangeData: (data: string) => void;
   alunos: Aluno[];
   onAdd: (fields: {
     alunoId: string;
@@ -485,21 +510,28 @@ function NovaAulaDia({
     intervaloSemanas: number;
     limiteQuantidade: number | null;
   }) => Promise<string | null>;
-  onClose: () => void;
+  onVerCalendario: () => void;
 }) {
-  const diaSemanaInicial = new Date(`${data}T00:00:00Z`).getUTCDay();
-
   const [alunoId, setAlunoId] = useState("");
   const [titulo, setTitulo] = useState("");
   const [horario, setHorario] = useState("");
   const [meetLink, setMeetLink] = useState("");
   const [recorrente, setRecorrente] = useState(false);
   const [intervaloSemanas, setIntervaloSemanas] = useState("1");
-  const [diasSemana, setDiasSemana] = useState<number[]>([diaSemanaInicial]);
+  const [diasSemana, setDiasSemana] = useState<number[]>([new Date(`${data}T00:00:00Z`).getUTCDay()]);
   const [limitarQuantidade, setLimitarQuantidade] = useState(false);
   const [quantidadeLimite, setQuantidadeLimite] = useState("12");
   const [saving, setSaving] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [sucesso, setSucesso] = useState(false);
+
+  // Trocar a data (campo, atalho Hoje/Amanhã ou clicando num dia no
+  // calendário) atualiza o dia da semana pré-selecionado da recorrência,
+  // já que ele só faz sentido em relação à data escolhida.
+  function mudarData(novaData: string) {
+    onChangeData(novaData);
+    setDiasSemana([new Date(`${novaData}T00:00:00Z`).getUTCDay()]);
+  }
 
   function alternarDia(dia: number) {
     setDiasSemana((prev) => (prev.includes(dia) ? prev.filter((d) => d !== dia) : [...prev, dia]));
@@ -509,6 +541,7 @@ function NovaAulaDia({
     if (!alunoId || !titulo.trim()) return;
     setSaving(true);
     setErro(null);
+    setSucesso(false);
     const resultado = await onAdd({
       alunoId,
       titulo: titulo.trim(),
@@ -520,17 +553,52 @@ function NovaAulaDia({
       limiteQuantidade: recorrente && limitarQuantidade ? Math.max(1, Number(quantidadeLimite) || 1) : null,
     });
     setSaving(false);
-    if (resultado) setErro(resultado);
+    if (resultado) {
+      setErro(resultado);
+      return;
+    }
+    // Mantém aluno e data (comum marcar mais de uma aula seguida pro
+    // mesmo aluno/dia) e limpa só o que é específico dessa aula.
+    setTitulo("");
+    setHorario("");
+    setMeetLink("");
+    setRecorrente(false);
+    setLimitarQuantidade(false);
+    setSucesso(true);
   }
 
   return (
-    <ModalShell onClose={onClose} wide>
-      <div className="mb-3 flex items-center justify-between">
-        <span className="font-display text-[15px] font-semibold text-ink">Nova aula · {data}</span>
-        <button onClick={onClose} title="Fechar" className="text-muted hover:text-ink">
-          ✕
-        </button>
+    <div className="rounded-xl border border-border bg-surface p-4">
+      <div className="mb-3">
+        <label className={labelClass}>Quando</label>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => mudarData(hojeStr())}
+            className={data === hojeStr() ? primaryButtonClass : secondaryButtonClass}
+          >
+            Hoje
+          </button>
+          <button
+            type="button"
+            onClick={() => mudarData(somarDias(hojeStr(), 1))}
+            className={data === somarDias(hojeStr(), 1) ? primaryButtonClass : secondaryButtonClass}
+          >
+            Amanhã
+          </button>
+          <input
+            type="date"
+            value={data}
+            onChange={(e) => mudarData(e.target.value)}
+            className={inputClass}
+            style={{ width: "auto" }}
+          />
+          <button type="button" onClick={onVerCalendario} className="text-xs text-brand hover:underline">
+            Escolher no calendário →
+          </button>
+        </div>
       </div>
+
       <select
         value={alunoId}
         onChange={(e) => setAlunoId(e.target.value)}
@@ -638,15 +706,13 @@ function NovaAulaDia({
       )}
 
       {erro && <p className="mb-3 text-xs text-danger">{erro}</p>}
+      {sucesso && !erro && <p className="mb-3 text-xs text-success">✓ Aula criada.</p>}
 
-      <div className="flex justify-end gap-2">
-        <button onClick={onClose} className={secondaryButtonClass}>
-          Cancelar
-        </button>
+      <div className="flex justify-end">
         <button onClick={handleAdd} disabled={saving || !alunoId} className={primaryButtonClass}>
           {saving ? "Salvando..." : "Criar aula"}
         </button>
       </div>
-    </ModalShell>
+    </div>
   );
 }
