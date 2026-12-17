@@ -42,7 +42,7 @@ const SUMMARY_TOOL = {
       resumo: {
         type: "string",
         description:
-          "Resumo objetivo do que foi trabalhado na aula, em português, 3-6 frases.",
+          "Resumo objetivo do que foi trabalhado na aula, em português, 3-6 frases. ATENÇÃO: a transcrição vem de reconhecimento de voz automático e às vezes um trecho que claramente era o professor ensinando uma palavra nova vem completamente corrompido/sem sentido (ex: a transcrição virar 'selim, eto' ou 'Islou' no meio da fala) - nesses casos, não cite no resumo qual seria a palavra em inglês ensinada, já que a transcrição não deixa isso claro; descreva só o tema em termos gerais (ex: 'vocabulário sobre cômodos da casa'), sem inventar ou supor qual foi a palavra específica em inglês. Nunca liste como 'vocabulário ensinado' uma palavra em português que o aluno/professor só usou pra pedir a tradução, sem a transcrição ter capturado a resposta em inglês de forma legível.",
       },
       topicos: {
         type: "array",
