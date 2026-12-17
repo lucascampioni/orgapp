@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { Aluno, AlunoProfessor, Aula, Convite, TarefaAula } from "@/lib/types";
 import { hoje, inputClass, primaryButtonClass } from "@/components/ui";
@@ -27,6 +28,7 @@ export default function AlunosLista({
   const [convites, setConvites] = useState<Convite[]>(initialConvites);
 
   const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
 
   async function addAluno(nome: string, idioma: string) {
     const { data, error } = await supabase.rpc("criar_aluno", { p_nome: nome, p_idioma: idioma || null });
@@ -45,6 +47,11 @@ export default function AlunosLista({
     if (vinculo) {
       setAlunoProfessor((prev) => [...prev, vinculo as AlunoProfessor]);
     }
+
+    // Leva direto pro perfil do aluno recém-criado - o cadastro rápido aqui
+    // só pede nome e idioma, o resto (nível, objetivo, data de nascimento
+    // etc) o professor preenche lá.
+    router.push(`/alunos/${novoAluno.id}`);
   }
 
   async function convidarAluno(email: string, idioma: string): Promise<string | null> {
