@@ -48,16 +48,19 @@ export async function createBot(meetingUrl: string, webhookUrl: string, joinAt?:
       // a transcrição precisa ser pedida por bot em recording_config -
       // configurar a Gladia só no dashboard não liga a transcrição sozinho.
       //
-      // "gladia_v2_streaming" (usado antes aqui) é o provedor de tempo real
-      // (ao vivo, entregue via recording_config.realtime_endpoints) - ele
-      // NÃO deixa um transcript recuperável depois que a call termina, então
-      // bot.recordings[].media_shortcuts.transcript nunca aparecia (o bot
-      // terminava normal, "done", mas sem transcript nenhum pra buscar -
-      // via reprocessar ou webhook, tanto faz). O provedor certo pra buscar
-      // depois é o assíncrono: "gladia_v2_async_transcription" (confirmado
-      // na doc da Recall.ai, docs.recall.ai/docs/multilingual-transcription).
-      // code_switching liga porque a aula mistura português e inglês na
-      // mesma fala.
+      // "gladia_v2_streaming" (usado antes aqui) é tempo real (ao vivo) e
+      // não deixa um transcript recuperável depois que a call termina -
+      // bot.recordings[].media_shortcuts.transcript nunca aparecia. Troquei
+      // pra "gladia_v2_async_transcription" (doc da Recall.ai), mas a API
+      // rejeitou com 400 nessa conta - o erro devolveu a lista EXATA de
+      // provedores aceitos aqui, e nenhuma variante da Gladia está nela.
+      // "assembly_ai_async_chunked" está na lista e é assíncrono (o nome já
+      // diz - processa em pedaços depois da call, diferente dos vários
+      // "*_streaming" da mesma lista), então é o substituto. language_detection
+      // é a opção de idioma documentada pra esse provedor especificamente
+      // (sem um "code_switching" próprio como a Gladia tinha) - deve dar
+      // conta de aula que mistura português e inglês, mas não testei contra
+      // uma call real ainda.
       //
       // video_mixed_mp4: null é o jeito documentado (API 1.11, caso de uso
       // "Transcribing without recording") de o bot NÃO gravar vídeo da
@@ -67,10 +70,8 @@ export async function createBot(meetingUrl: string, webhookUrl: string, joinAt?:
         video_mixed_mp4: null,
         transcript: {
           provider: {
-            gladia_v2_async_transcription: {
-              language_config: {
-                code_switching: true,
-              },
+            assembly_ai_async_chunked: {
+              language_detection: true,
             },
           },
         },
@@ -204,10 +205,8 @@ export async function criarTranscriptAssincrono(recordingId: string): Promise<vo
     headers: authHeaders(),
     body: JSON.stringify({
       provider: {
-        gladia_v2_async_transcription: {
-          language_config: {
-            code_switching: true,
-          },
+        assembly_ai_async_chunked: {
+          language_detection: true,
         },
       },
     }),
