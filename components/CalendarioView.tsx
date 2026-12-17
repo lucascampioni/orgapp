@@ -346,7 +346,6 @@ export default function CalendarioView({
             onChangeData={setNovaAulaData}
             alunos={alunos}
             onAdd={addAula}
-            onVerCalendario={() => setView("calendario")}
           />
 
           <section className="mt-6">
@@ -495,7 +494,6 @@ function FormNovaAula({
   onChangeData,
   alunos,
   onAdd,
-  onVerCalendario,
 }: {
   data: string;
   onChangeData: (data: string) => void;
@@ -510,7 +508,6 @@ function FormNovaAula({
     intervaloSemanas: number;
     limiteQuantidade: number | null;
   }) => Promise<string | null>;
-  onVerCalendario: () => void;
 }) {
   const [alunoId, setAlunoId] = useState("");
   const [titulo, setTitulo] = useState("");
@@ -593,9 +590,6 @@ function FormNovaAula({
             className={inputClass}
             style={{ width: "auto" }}
           />
-          <button type="button" onClick={onVerCalendario} className="text-xs text-brand hover:underline">
-            Escolher no calendário →
-          </button>
         </div>
       </div>
 
