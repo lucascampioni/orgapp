@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import type { Aluno, Aula, ErroAula, TarefaAula, Vocabulario } from "@/lib/types";
 import AulaModal from "@/components/AulaModal";
@@ -83,7 +84,7 @@ function paraISO(d: Date) {
 
 export default function CalendarioView({
   initialAulas,
-  alunos: initialAlunos,
+  alunos,
   initialTarefasAula,
   initialVocabulario,
   initialErros,
@@ -99,7 +100,6 @@ export default function CalendarioView({
 
   const [ano, setAno] = useState(hoje.getFullYear());
   const [mes, setMes] = useState(hoje.getMonth());
-  const [alunos, setAlunos] = useState<Aluno[]>(initialAlunos);
   const [aulas, setAulas] = useState<Aula[]>(initialAulas);
   const [tarefasAula, setTarefasAula] = useState<TarefaAula[]>(initialTarefasAula);
   const [vocabulario, setVocabulario] = useState<Vocabulario[]>(initialVocabulario);
@@ -121,17 +121,6 @@ export default function CalendarioView({
     }
     return map;
   }, [aulas]);
-
-  async function criarAluno(nome: string): Promise<Aluno | null> {
-    const { data, error } = await supabase.rpc("criar_aluno", { p_nome: nome });
-    if (error || !data) {
-      console.error("Falha ao criar aluno", error);
-      return null;
-    }
-    const novoAluno = data as Aluno;
-    setAlunos((prev) => [...prev, novoAluno]);
-    return novoAluno;
-  }
 
   async function addAula(fields: {
     alunoId: string;
@@ -345,7 +334,6 @@ export default function CalendarioView({
             onChangeData={setNovaAulaData}
             alunos={alunos}
             onAdd={addAula}
-            onCriarAluno={criarAluno}
           />
 
           <section className="mt-6">
@@ -489,7 +477,6 @@ function FormNovaAula({
   onChangeData,
   alunos,
   onAdd,
-  onCriarAluno,
 }: {
   data: string;
   onChangeData: (data: string) => void;
@@ -504,12 +491,8 @@ function FormNovaAula({
     intervaloSemanas: number;
     limiteQuantidade: number | null;
   }) => Promise<string | null>;
-  onCriarAluno: (nome: string) => Promise<Aluno | null>;
 }) {
   const [alunoId, setAlunoId] = useState("");
-  const [criandoAluno, setCriandoAluno] = useState(false);
-  const [nomeNovoAluno, setNomeNovoAluno] = useState("");
-  const [salvandoAluno, setSalvandoAluno] = useState(false);
   const [titulo, setTitulo] = useState("");
   const [horario, setHorario] = useState("");
   const [meetLink, setMeetLink] = useState("");
@@ -532,17 +515,6 @@ function FormNovaAula({
 
   function alternarDia(dia: number) {
     setDiasSemana((prev) => (prev.includes(dia) ? prev.filter((d) => d !== dia) : [...prev, dia]));
-  }
-
-  async function handleCriarAluno() {
-    if (!nomeNovoAluno.trim()) return;
-    setSalvandoAluno(true);
-    const novoAluno = await onCriarAluno(nomeNovoAluno.trim());
-    setSalvandoAluno(false);
-    if (!novoAluno) return;
-    setAlunoId(novoAluno.id);
-    setNomeNovoAluno("");
-    setCriandoAluno(false);
   }
 
   async function handleAdd() {
@@ -604,54 +576,23 @@ function FormNovaAula({
         </div>
       </div>
 
-      {criandoAluno ? (
-        <div className="mb-2 flex gap-2">
-          <input
-            autoFocus
-            value={nomeNovoAluno}
-            onChange={(e) => setNomeNovoAluno(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleCriarAluno()}
-            placeholder="Nome do novo aluno..."
-            className={`flex-1 ${inputClass}`}
-          />
-          <button
-            type="button"
-            onClick={handleCriarAluno}
-            disabled={salvandoAluno || !nomeNovoAluno.trim()}
-            className={primaryButtonClass}
-          >
-            {salvandoAluno ? "Criando..." : "Criar"}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCriandoAluno(false);
-              setNomeNovoAluno("");
-            }}
-            className={secondaryButtonClass}
-          >
-            Cancelar
-          </button>
-        </div>
-      ) : (
-        <div className="mb-2 flex gap-2">
-          <select
-            value={alunoId}
-            onChange={(e) => setAlunoId(e.target.value)}
-            className={`flex-1 ${inputClass}`}
-          >
-            <option value="">Selecione o aluno</option>
-            {alunos.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.nome}
-              </option>
-            ))}
-          </select>
-          <button type="button" onClick={() => setCriandoAluno(true)} className={secondaryButtonClass}>
-            + Novo aluno
-          </button>
-        </div>
-      )}
+      <div className="mb-2 flex gap-2">
+        <select
+          value={alunoId}
+          onChange={(e) => setAlunoId(e.target.value)}
+          className={`flex-1 ${inputClass}`}
+        >
+          <option value="">Selecione o aluno</option>
+          {alunos.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.nome}
+            </option>
+          ))}
+        </select>
+        <Link href="/alunos" className={secondaryButtonClass}>
+          + Novo aluno
+        </Link>
+      </div>
       <input
         value={titulo}
         onChange={(e) => setTitulo(e.target.value)}
